@@ -8,6 +8,10 @@ window.WORLD_ART = {
       297,
       206
     ],
+    "counting-house": [
+      300,
+      281
+    ],
     "document-mill": [
       332,
       192

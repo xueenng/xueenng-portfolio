@@ -5,6 +5,7 @@
    - toolbox PERCENT (0-100) of the .tb-stage box, except chest.max which is px
    - do-rename x/y are percent offsets of each asset's containing box;
                sx/sy are independent scale factors
+   - valley  "<project id>.x/.y" in map WORLD UNITS (worldmap.js LAYOUT, 3840 across)
 
    Migrated when the shelf art changed: 01_Shelf_Long_1 is 10.30:1 with a
    quarter of its height as solid board, so shelf.sy goes back to 1.0 -
@@ -48,5 +49,10 @@ window.SCENE_LAYOUT = {
     "toolboxFingerprint": "bg1500x844|counter2172x724|stage1500:844",
     "doRenameSavedAt": "2026-10-05",
     "doRenameFingerprint": "painted-mill-v3|1774x887"
+  },
+  /* Placed by the owner in the valley editor 2026-12-01 (Copy JSON). */
+  "valley": {
+    "fifo-costing.x": 1196,
+    "fifo-costing.y": 691
   }
 };

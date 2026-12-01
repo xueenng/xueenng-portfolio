@@ -2325,12 +2325,19 @@
     return out;
   }
 
+  /* The valley scene (worldmap.js) opens the projects shell on its map view;
+     every other scene must close it, or the map overlay hides that scene. */
+  function leaveValleyScene() {
+    var P = window.PORTFOLIO_PROJECTS;
+    if (P && P.state && P.state().open) P.close();
+  }
+
   window.SCENE_ADAPTERS = window.SCENE_ADAPTERS || [];
   window.SCENE_ADAPTERS.push({
     id: "hall",
     label: "Hall of Achievements",
     handles: hallHandleList,
-    activate: function () { if (!hallRoom && App.content) openHallRoom(App.content); },
+    activate: function () { leaveValleyScene(); if (!hallRoom && App.content) openHallRoom(App.content); },
     render: function () {
       if (hallRoom) {
         hallBurst = false;                    // tuning is not a re-entrance
@@ -2354,6 +2361,7 @@
     id: "toolbox",
     label: "Toolbox workshop",
     handles: tbHandleList,
+    activate: leaveValleyScene,
     render: function () { applyToolboxLayout(document.querySelector(".tb-stage")); },
     defaults: TB_DEFAULTS,
     bounds: TB_BOUNDS,
@@ -2409,6 +2417,7 @@
     handles: doRenameHandleList,
     waitForReady: waitForDoRenameWorkbench,
     activate: function () {
+      leaveValleyScene();
       closeHallRoom(true);
       var scene = doLayoutScene();
       if (scene) {

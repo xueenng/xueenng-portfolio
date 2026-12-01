@@ -29,8 +29,22 @@
      at 886 its label lands squarely on the Exchange House's roof. It still
      stands beside the water, and on firmer ground than before - its footprint
      straddled the bank. Move it back down and that label collides again. */
-  /* Projects that have no painted building yet. */
-  var UNMAPPED = { "fifo-costing": true };
+  /* Projects that have no painted building yet (none since the Counting House). */
+  var UNMAPPED = {};
+
+  /* Owner-tuned placements from the admin scene editor (scene "valley", Spec B):
+     js/scene-layout.js may carry "<project id>.x" / ".y" in the same world units
+     as LAYOUT. Read every placement through here, never LAYOUT directly, or a
+     saved move shows in one place and not another. */
+  function layoutOf(id) {
+    var L = LAYOUT[id];
+    if (!L) return L;
+    var o = (window.SCENE_LAYOUT && window.SCENE_LAYOUT.valley) || {};
+    var x = o[id + ".x"], y = o[id + ".y"];
+    if (typeof x !== "number" && typeof y !== "number") return L;
+    return { x: typeof x === "number" ? x : L.x, y: typeof y === "number" ? y : L.y,
+             kind: L.kind, label: L.label };
+  }
 
   var LAYOUT = {
     "vr-escape-room":             { x: 3068, y: 1055, kind: "castle",  label: "Kellie's Castle" },
@@ -50,7 +64,8 @@
     "fruit-stall-inventory":      { x: 1539, y: 1072, kind: "stall",   label: "Fruit Stall" },
     "food-ordering":              { x: 1973, y: 938,  kind: "tavern",  label: "Tavern" },
     "library-student-management": { x: 2466, y: 1238, kind: "library", label: "Library" },
-    "student-record-bst":         { x: 1013, y: 1139, kind: "tree",    label: "The Sorting Tree" }
+    "student-record-bst":         { x: 1013, y: 1139, kind: "tree",    label: "The Sorting Tree" },
+    "fifo-costing":               { x: 2420, y: 880,  kind: "counting", label: "Counting House" }
   };
 
   /* ---------- free flight ----------
@@ -658,6 +673,7 @@
     pavilion:  ["calm-garden", 150],
     library:   ["library", 150],
     barn:      ["warehouse", 145],
+    counting:  ["counting-house", 200],   // 214 wide: the ordinary buildings' 205-250 (owner 2026-12-01)
     shed:      ["sorting-shed", 133],
     tavern:    ["tavern", 133],
     print:     ["print-shop", 175],
@@ -1055,7 +1071,7 @@
     var ps = projects();
     var placed = [], southSeat = 0;
     ps.forEach(function (p) {
-      var L = LAYOUT[p.id];
+      var L = layoutOf(p.id);
       // a project with no painted building yet stays off the map rather than
       // borrowing a copy of the Schoolhouse; it is still in the list and deck
       if (!L && UNMAPPED[p.id]) return;
@@ -1183,7 +1199,7 @@
 
     // the Watchtower's sweep, pivoting on its lantern gallery
     (function () {
-      var W = LAYOUT["ssrs-monitor"], d = artSize("tower");
+      var W = layoutOf("ssrs-monitor"), d = artSize("tower");
       if (W) s += lighthouseBeam(W.x, W.y - Math.round(d[1] * 0.83));
     })();
 
@@ -1263,7 +1279,7 @@
        clips the widest or wastes space around the rest. */
     var x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
     keys.forEach(function (k) {
-      var L = LAYOUT[k], d = artSize(L.kind), hw = d[0] / 2;
+      var L = layoutOf(k), d = artSize(L.kind), hw = d[0] / 2;
       if (L.x - hw < x0) x0 = L.x - hw;
       if (L.x + hw > x1) x1 = L.x + hw;
       if (L.y - d[1] < y0) y0 = L.y - d[1];
@@ -1297,6 +1313,8 @@
       ty = Math.min(v.y - WORLD.y0 * scale, Math.max(v.y + v.h - WORLD.y1 * scale, ty));
     }
     panG.setAttribute("transform", "translate(" + tx + "," + ty + ") scale(" + scale + ")");
+    // the scene editor's handles are screen boxes; they must follow a pan/zoom
+    if (window.SCENE_EDITOR_API) window.dispatchEvent(new Event("wm-pan"));
   }
   function zoomAt(factor, cx, cy) {
     maybeAutoFoldLegend();
@@ -1936,6 +1954,81 @@
       if (open) renderValley();
     }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     if (location.hash === "#map") openMap();
+  });
+
+  /* ---------- scene editor adapter: the valley (Spec B, buildings only) ----------
+     Owner-only in effect: the editor that drives it (js/scene-editor.js) loads
+     only for ?editor=1 and never ships. Each building is a handle; dragging writes
+     "<id>.x"/".y" in world units, so perPx is world units per screen pixel at the
+     current zoom. The label board rides the same translate, so it follows. Lamps,
+     snapping and multi-select are out of scope (spec: z-order across buildings
+     and lamps is the hard part). A drag only moves transforms - no full repaint -
+     and the next normal render reads the same overrides through layoutOf(). */
+  function moveBuildings() {
+    if (!svgEl) return;
+    Object.keys(LAYOUT).forEach(function (id) {
+      var L = layoutOf(id), t = "translate(" + L.x + "," + L.y + ")";
+      var b = svgEl.querySelector('.wm-b[data-id="' + id + '"]');
+      if (b) b.setAttribute("transform", t);
+      var lab = svgEl.querySelector('#wm-labels .wm-board[data-id="' + id + '"]');
+      if (lab) lab.setAttribute("transform", t);
+    });
+  }
+  function valleyHandleList() {
+    if (!svgEl || !panG || !overlay || !overlay.isConnected) return [];
+    var ctm = panG.getScreenCTM();
+    if (!ctm || !ctm.a) return [];
+    var per = 1 / ctm.a, out = [];
+    projects().forEach(function (p) {
+      var L = layoutOf(p.id);
+      if (!L) return;
+      var img = svgEl.querySelector('.wm-b[data-id="' + p.id + '"] image[href*="buildings/"]');
+      if (!img) return;
+      var r = img.getBoundingClientRect();
+      var x = { path: p.id + ".x", axis: "x", perPx: per, value: L.x, min: 80, max: WORLD_W - 80,
+                step: 1, label: L.label + " · across" };
+      var y = { path: p.id + ".y", axis: "y", perPx: per, value: L.y, min: 200, max: PLATE.h - 20,
+                step: 1, label: L.label + " · up / down" };
+      out.push({ path: p.id, label: L.label, kind: "item",
+                 rect: { x: r.left, y: r.top, w: r.width, h: r.height },
+                 moves: [x, y], props: [x, y] });
+    });
+    return out;
+  }
+  var valleyPanQueued = false;
+  window.addEventListener("wm-pan", function () {
+    if (valleyPanQueued || !document.body.classList.contains("sed-on")) return;
+    valleyPanQueued = true;
+    requestAnimationFrame(function () {
+      valleyPanQueued = false;
+      // only the valley scene keeps the map open; other scenes close it on activate
+      if (window.SCENE_EDITOR_API && overlay && overlay.isConnected) window.SCENE_EDITOR_API.refresh();
+    });
+  });
+  window.SCENE_ADAPTERS = window.SCENE_ADAPTERS || [];
+  window.SCENE_ADAPTERS.push({
+    id: "valley",
+    label: "Valley map",
+    handles: valleyHandleList,
+    activate: function () {
+      // #map closes the Hall room (app.js hashchange) and opens the valley
+      if (location.hash !== "#map") location.hash = "#map";
+      else openMap();
+    },
+    waitForReady: function () {
+      return new Promise(function (resolve, reject) {
+        var t0 = Date.now();
+        (function poll() {
+          if (svgEl && svgEl.isConnected && svgEl.querySelector(".wm-b image")) return resolve();
+          if (Date.now() - t0 > 8000) return reject(new Error("the valley map did not open"));
+          setTimeout(poll, 50);
+        })();
+      });
+    },
+    render: moveBuildings,
+    bounds: {},
+    // a different world size or plate re-crop would put saved coordinates elsewhere
+    fingerprint: function () { return "valley-world" + WORLD_W + "x" + PLATE.h; }
   });
 
   window.PORTFOLIO_WORLDMAP = {
