@@ -8800,3 +8800,206 @@ html[data-theme="dark"] :is(.pjs-x,.pjs-prev,.pjs-next,.tb-close,.tb-back,.js-re
 html[data-theme="dark"][data-hero-art-pending] #nav,
 html[data-theme="dark"][data-hero-art-pending] #nav-overlay,
 html[data-theme="dark"][data-hero-art-pending] #top .hero-stats::before { background-image:none; }
+
+/* Source: css/presentation-story.css */
+/* The approved five-slide concept uses dedicated painted scenes with their own
+   ivory reading zones. Text is live DOM placed directly on that artwork. */
+.present:where(:not([data-deck="full"])) {
+  --ps60-paper:#fbf3e4; --ps60-ink:#342c21; --ps60-muted:#514b40;
+  --ps60-rule:#b8ae92; --ps60-green:#36583f; --ps60-focus:#27563e;
+  --ps60-scene:url('../assets/selected/presentation-60s/ps60-intro-v1.webp');
+  background:var(--ps60-paper); color:var(--ps60-ink); isolation:isolate;
+  height:100vh; height:100dvh; overflow:hidden;
+}
+.present[hidden] { display:none; }
+.present:where(:not([data-deck="full"]))::before { content:''; position:absolute; inset:0; z-index:-1; pointer-events:none; background:var(--ps60-scene) center/cover no-repeat; }
+.present:where(:not([data-deck="full"]))::after { display:none; }
+.present:where(:not([data-deck="full"]))[data-chapter="do"] { --ps60-scene:url('../assets/selected/presentation-60s/ps60-workshop-v1.webp'); }
+.present:where(:not([data-deck="full"]))[data-chapter="castle"] { --ps60-scene:url('../assets/selected/presentation-60s/ps60-castle-v1.webp'); }
+.present:where(:not([data-deck="full"]))[data-chapter="strengths"] { --ps60-scene:url('../assets/selected/presentation-60s/ps60-strengths-v1.webp'); }
+.present:where(:not([data-deck="full"]))[data-chapter="closing"] { --ps60-scene:url('../assets/selected/presentation-60s/ps60-closing-v1.webp'); }
+/* These curated chapter paintings have a day-to-night story of their own in
+   either site theme. No extra tint, scrim or theme filter changes the artwork. */
+.present:where(:not([data-deck="full"])) .present-scrim,.present:where(:not([data-deck="full"])) .present-cloud { display:none; }
+.present:where(:not([data-deck="full"])) .present-stage,.present:where(:not([data-deck="full"])) .present-stage.centered {
+  position:relative; flex:1 1 auto; min-height:0; width:100%; overflow:auto;
+  display:flex; align-items:safe center; justify-content:center;
+  padding:clamp(28px,4vw,64px); overscroll-behavior:contain; scrollbar-gutter:stable;
+}
+.present:where(:not([data-deck="full"])) .ps60-slide {
+  width:100%; max-width:1440px; margin:auto; min-width:0; animation:ps60Enter .28s ease-out;
+  color:var(--ps60-ink); font-family:var(--sans,sans-serif);
+}
+.present:where(:not([data-deck="full"]))[data-chapter="do"] .ps60-slide,.present:where(:not([data-deck="full"]))[data-chapter="castle"] .ps60-slide {
+  display:grid; grid-template-columns:minmax(0,.37fr) minmax(0,.63fr); align-items:center; gap:clamp(26px,3vw,48px);
+}
+.present:where(:not([data-deck="full"])) .ps60-copy {
+  min-width:0; max-width:none; padding:0; background:none; border:0; border-radius:0;
+  box-shadow:none; color:var(--ps60-ink);
+}
+.present:where(:not([data-deck="full"]))[data-chapter="who"] .ps60-copy,.present:where(:not([data-deck="full"]))[data-chapter="closing"] .ps60-copy { width:58%; max-width:800px; }
+.present:where(:not([data-deck="full"])) .ps60-kicker { margin:0 0 16px; color:var(--ps60-green); font:700 .73rem/1.45 var(--label,sans-serif); letter-spacing:.1em; text-transform:uppercase; }
+.present:where(:not([data-deck="full"])) .ps60-title {
+  margin:0 0 22px; color:var(--ps60-ink); font:600 clamp(2rem,3.4vw,3.65rem)/1.08 var(--display,Georgia,serif);
+  letter-spacing:-.025em; overflow-wrap:anywhere; text-wrap:balance;
+}
+.present:where(:not([data-deck="full"])) .ps60-title::after { content:''; display:block; width:46px; height:3px; margin-top:20px; background:#8d9f80; border-radius:50%; }
+.present:where(:not([data-deck="full"]))[data-chapter="who"] .ps60-title { font-size:clamp(3rem,5.5vw,5.5rem); }
+.present:where(:not([data-deck="full"])) .ps60-sub { margin:0 0 20px; color:var(--ps60-muted); font:400 clamp(1rem,1.6vw,1.45rem)/1.5 var(--sans,sans-serif); }
+.present:where(:not([data-deck="full"])) .ps60-summary { margin:24px 0 0; color:var(--ps60-ink); font:500 clamp(1.15rem,1.8vw,1.65rem)/1.45 var(--display,Georgia,serif); }
+.present:where(:not([data-deck="full"])) dl.ps60-summary { display:grid; gap:18px; margin:26px 0 0; font:400 1rem/1.5 var(--sans,sans-serif); }
+.present:where(:not([data-deck="full"])) dl.ps60-summary > div { min-width:0; }
+.present:where(:not([data-deck="full"])) dl.ps60-summary dt { margin:0 0 4px; color:var(--ps60-ink); font:700 .95rem/1.4 var(--sans,sans-serif); }
+.present:where(:not([data-deck="full"])) dl.ps60-summary dd { margin:0; color:var(--ps60-ink); font:400 clamp(1rem,1.3vw,1.2rem)/1.5 var(--sans,sans-serif); }
+.present:where(:not([data-deck="full"])) .ps60-summary p { margin:0 0 17px; font:400 clamp(.98rem,1.2vw,1.2rem)/1.5 var(--sans,sans-serif); }
+.present:where(:not([data-deck="full"])) .ps60-summary p:last-child { margin-bottom:0; }
+.present:where(:not([data-deck="full"])) .ps60-summary b,.present:where(:not([data-deck="full"])) .ps60-summary strong { color:var(--ps60-ink); font-weight:700; }
+.present:where(:not([data-deck="full"])) .ps60-evidence { position:relative; min-width:0; width:100%; margin:0; padding:0; background:none; border:0; border-radius:0; box-shadow:none; }
+.present:where(:not([data-deck="full"])) .ps60-evidence > img {
+  display:block; width:100%; height:auto; max-height:58vh; object-fit:contain;
+  background:#f2eddf; border:1px solid #b8b3a5; border-radius:7px; box-shadow:0 8px 22px #23362822;
+}
+.present:where(:not([data-deck="full"])) .ps60-evidence > figcaption { width:fit-content; max-width:100%; margin:10px auto 0; padding:5px 10px; color:var(--ps60-muted); background:#fbf3e4e8; border-radius:3px; font:400 .8rem/1.4 var(--sans,sans-serif); text-align:center; }
+/* Original VR evidence is a small inset over the original model screenshot,
+   with both source images contained rather than cropped. */
+.present:where(:not([data-deck="full"])) .ps60-evidence-detail { position:absolute; top:5%; right:3%; width:34%; padding:5px; background:#fbf3e4f5; border:1px solid #aaa895; border-radius:6px; box-shadow:0 4px 14px #17273533; }
+.present:where(:not([data-deck="full"])) .ps60-evidence-detail img { display:block; width:100%; height:auto; object-fit:contain; border:0; border-radius:3px; }
+.present:where(:not([data-deck="full"])) .ps60-evidence-detail :is(figcaption,span) { display:block; margin:4px 0 0; color:var(--ps60-muted); font:500 .65rem/1.3 var(--sans,sans-serif); text-align:center; }
+.present:where(:not([data-deck="full"]))[data-chapter="strengths"] .ps60-copy { max-width:none; width:100%; }
+.present:where(:not([data-deck="full"]))[data-chapter="strengths"] .ps60-title { font-size:clamp(2.1rem,3.7vw,3.7rem); }
+.present:where(:not([data-deck="full"])) .ps60-strengths { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:0; margin-top:46px; }
+.present:where(:not([data-deck="full"])) .ps60-strengths article { min-width:0; padding:4px 28px; text-align:center; }
+.present:where(:not([data-deck="full"])) .ps60-strengths article + article { border-left:1px solid #c4bda6; }
+.present:where(:not([data-deck="full"])) .ps60-strength-mark { display:grid; place-items:center; width:56px; height:56px; margin:0 auto 15px; color:#839873; }
+.present:where(:not([data-deck="full"])) .ps60-strength-mark svg { display:block; width:52px; height:52px; }
+.present:where(:not([data-deck="full"])) .ps60-strengths h3 { margin:0 0 12px; color:var(--ps60-ink); font:600 clamp(1.4rem,2.1vw,2.1rem)/1.2 var(--display,Georgia,serif); }
+.present:where(:not([data-deck="full"])) .ps60-strengths p { margin:0; color:var(--ps60-muted); font:400 clamp(1rem,1.35vw,1.25rem)/1.5 var(--sans,sans-serif); }
+.present:where(:not([data-deck="full"])) .ps60-actions { display:flex; flex-wrap:wrap; gap:14px; margin-top:28px; }
+.present:where(:not([data-deck="full"])) .ps60-actions :is(a,button) {
+  display:inline-flex; align-items:center; justify-content:center; min-height:46px; padding:11px 22px;
+  color:var(--ps60-ink); background:#fbf3e4; border:1px solid var(--ps60-green); border-radius:6px;
+  font:600 1rem/1.35 var(--sans,sans-serif); text-decoration:none; box-shadow:none; cursor:pointer;
+}
+.present:where(:not([data-deck="full"])) .ps60-actions :is(a,button):first-child { color:#fffaf0; background:var(--ps60-green); }
+.present:where(:not([data-deck="full"])) .ps60-signature { margin:22px 0 0; color:var(--ps60-ink); font:600 1.15rem/1.4 var(--display,Georgia,serif); }
+.present:where(:not([data-deck="full"])) :is(button,a):focus-visible { outline:3px solid var(--ps60-focus); outline-offset:3px; }
+.present:where(:not([data-deck="full"])) .present-hud {
+  position:relative; inset:auto; flex:0 0 auto; width:100%; min-height:64px;
+  display:block; padding:8px clamp(12px,2vw,30px); background:#fbf3e4f5;
+  border-top:1px solid #c4baa2; color:var(--ps60-ink); backdrop-filter:none;
+}
+.present:where(:not([data-deck="full"])) .ps60-controls { display:flex; align-items:center; gap:8px; max-width:1440px; margin:auto; min-width:0; }
+.present:where(:not([data-deck="full"])) .ps60-controls > button {
+  flex:0 0 auto; min-width:44px; min-height:44px; margin:0; padding:8px 12px;
+  display:inline-flex; justify-content:center; align-items:center;
+  border:1px solid #aeb79e; border-radius:5px; background:#fbf3e4; color:var(--ps60-ink);
+  font:600 .82rem/1.25 var(--sans,sans-serif); box-shadow:none; cursor:pointer;
+}
+.present:where(:not([data-deck="full"])) .ps60-controls > button:hover:not(:disabled) { background:#eaeedc; border-color:#758563; }
+.present:where(:not([data-deck="full"])) .ps60-controls > button:disabled { opacity:.4; cursor:default; }
+.present:where(:not([data-deck="full"])) #present-auto { min-width:108px; background:var(--ps60-green); border-color:var(--ps60-green); color:#fffaf0; }
+.present:where(:not([data-deck="full"])) #present-auto:hover { background:#294831; }
+.present:where(:not([data-deck="full"])) #present-exit { margin-left:4px; }
+.present:where(:not([data-deck="full"])) #present-counter,.present:where(:not([data-deck="full"])) #present-clock { flex:0 0 auto; padding:0 3px; color:var(--ps60-muted); background:none; border:0; font:600 .76rem/1.3 var(--sans,sans-serif); white-space:nowrap; font-variant-numeric:tabular-nums; }
+.present:where(:not([data-deck="full"])) .pr-road { flex:1 1 200px; min-width:160px; height:44px; margin:0 22px; overflow:visible; }
+.present:where(:not([data-deck="full"])) .pr-road::before { left:0; right:0; top:22px; height:1px; border-radius:0; background:#8c9b7f; }
+.present:where(:not([data-deck="full"])) .pr-road::after { display:none; }
+.present:where(:not([data-deck="full"])) .pr-dot { top:0; width:44px; height:44px; margin-left:-22px; padding:0; background:transparent; border:0; border-radius:50%; z-index:2; box-shadow:none; }
+.present:where(:not([data-deck="full"])) .pr-dot::before { content:''; position:absolute; width:9px; height:9px; top:18px; left:18px; border:1px solid #68825e; background:#fbf3e4; border-radius:50%; }
+.present:where(:not([data-deck="full"])) .pr-dot.on::before,.present:where(:not([data-deck="full"])) .pr-dot[aria-current="step"]::before { background:#36583f; border-color:#36583f; }
+.present:where(:not([data-deck="full"])) .pr-dot:hover { transform:none; background:#36583f0e; }
+.present:where(:not([data-deck="full"])) .pr-suu { width:28px; height:28px; top:-4px; margin-left:-14px; transition:left .35s ease; }
+.present:where(:not([data-deck="full"])) .pr-suu svg { width:28px; height:28px; }
+.present:where(:not([data-deck="full"])) .pr-suu.hop { animation:none; }
+.present:where(:not([data-deck="full"])) .pr-hint,.present:where(:not([data-deck="full"])) .pr-plates { display:none; }
+@keyframes ps60Enter { from { opacity:0; transform:translateY(7px); } to { opacity:1; transform:none; } }
+@media(max-width:1000px) {
+  .present:where(:not([data-deck="full"])) .present-stage,.present:where(:not([data-deck="full"])) .present-stage.centered { padding:32px; }
+  .present:where(:not([data-deck="full"]))[data-chapter="do"] .ps60-slide,.present:where(:not([data-deck="full"]))[data-chapter="castle"] .ps60-slide { grid-template-columns:minmax(0,.4fr) minmax(0,.6fr); gap:24px; }
+  .present:where(:not([data-deck="full"])) .ps60-title { font-size:clamp(1.8rem,3.6vw,2.8rem); }
+  .present:where(:not([data-deck="full"])) .pr-road { min-width:100px; margin-inline:20px; }
+}
+@media(max-width:700px) {
+  /* Preserve the painting's quiet left reading zone in portrait. Cropping the
+     decorative right edge is safer than moving blue scenery behind live copy. */
+  .present:where(:not([data-deck="full"]))::before { background-size:cover; background-position:left center; }
+  .present:where(:not([data-deck="full"])) .present-stage,.present:where(:not([data-deck="full"])) .present-stage.centered { align-items:flex-start; padding:28px 24px; scrollbar-gutter:auto; }
+  .present:where(:not([data-deck="full"])) .ps60-slide { margin:0 auto; }
+  .present:where(:not([data-deck="full"]))[data-chapter="do"] .ps60-slide,.present:where(:not([data-deck="full"]))[data-chapter="castle"] .ps60-slide { grid-template-columns:minmax(0,1fr); gap:28px; }
+  .present:where(:not([data-deck="full"])) .ps60-copy,.present:where(:not([data-deck="full"]))[data-chapter="who"] .ps60-copy,.present:where(:not([data-deck="full"]))[data-chapter="closing"] .ps60-copy { width:100%; max-width:none; }
+  .present:where(:not([data-deck="full"])) .ps60-title { margin-bottom:18px; font-size:clamp(1.9rem,7.2vw,2.8rem); line-height:1.12; }
+  .present:where(:not([data-deck="full"])) .ps60-title::after { margin-top:16px; }
+  .present:where(:not([data-deck="full"]))[data-chapter="who"] .ps60-title { font-size:clamp(2.5rem,10vw,3.6rem); }
+  .present:where(:not([data-deck="full"])) .ps60-kicker { font-size:.7rem; margin-bottom:16px; }
+  .present:where(:not([data-deck="full"])) .ps60-sub { font-size:1.05rem; }
+  .present:where(:not([data-deck="full"])) .ps60-summary { font-size:1.2rem; margin-top:20px; }
+  .present:where(:not([data-deck="full"])) dl.ps60-summary { gap:16px; margin-top:22px; }
+  .present:where(:not([data-deck="full"])) dl.ps60-summary dd,.present:where(:not([data-deck="full"])) .ps60-summary p { font-size:1rem; }
+  .present:where(:not([data-deck="full"])) .ps60-evidence > img { max-height:none; }
+  .present:where(:not([data-deck="full"])) .ps60-evidence > figcaption { font-size:.75rem; }
+  .present:where(:not([data-deck="full"])) .ps60-evidence-detail { width:37%; top:4%; right:3%; padding:3px; }
+  .present:where(:not([data-deck="full"])) .ps60-evidence-detail :is(figcaption,span) { font-size:.6rem; }
+  .present:where(:not([data-deck="full"])) .ps60-strengths { grid-template-columns:minmax(0,1fr); gap:24px; margin-top:28px; }
+  .present:where(:not([data-deck="full"])) .ps60-strengths article { padding:0 0 22px; }
+  .present:where(:not([data-deck="full"])) .ps60-strengths article + article { border-left:0; border-top:1px solid #c4bda6; padding-top:24px; }
+  .present:where(:not([data-deck="full"])) .ps60-strengths h3 { font-size:1.55rem; margin-bottom:8px; }
+  .present:where(:not([data-deck="full"])) .ps60-strengths p { font-size:1rem; }
+  .present:where(:not([data-deck="full"])) .ps60-actions { flex-direction:column; align-items:stretch; }
+  .present:where(:not([data-deck="full"])) .present-hud { padding:6px 12px; min-height:104px; }
+  .present:where(:not([data-deck="full"])) .ps60-controls { flex-wrap:wrap; gap:5px; justify-content:center; }
+  .present:where(:not([data-deck="full"])) .ps60-controls > button { min-height:44px; padding-inline:10px; }
+  .present:where(:not([data-deck="full"])) #present-prev { order:0; }
+  .present:where(:not([data-deck="full"])) #present-counter { order:1; }
+  .present:where(:not([data-deck="full"])) #present-next { order:2; }
+  .present:where(:not([data-deck="full"])) #present-auto { order:3; min-width:102px; margin-left:auto; }
+  .present:where(:not([data-deck="full"])) #present-exit { order:4; margin-left:0; }
+  .present:where(:not([data-deck="full"])) .pr-road { order:10; flex:1 1 calc(100% - 110px); min-width:180px; margin:0 22px; }
+  .present:where(:not([data-deck="full"])) #present-clock { order:11; min-width:48px; text-align:center; }
+}
+@media(max-height:520px) and (min-width:701px) {
+  .present:where(:not([data-deck="full"])) .present-stage,.present:where(:not([data-deck="full"])) .present-stage.centered { align-items:flex-start; padding:24px 32px; }
+  .present:where(:not([data-deck="full"])) .ps60-title { font-size:1.9rem; margin-bottom:14px; }
+  .present:where(:not([data-deck="full"])) .ps60-title::after { margin-top:12px; }
+  .present:where(:not([data-deck="full"]))[data-chapter="who"] .ps60-title { font-size:2.8rem; }
+  .present:where(:not([data-deck="full"])) .ps60-kicker { margin-bottom:12px; }
+  .present:where(:not([data-deck="full"])) .ps60-summary { margin-top:16px; }
+  .present:where(:not([data-deck="full"])) .ps60-evidence > img { max-height:none; }
+  .present:where(:not([data-deck="full"])) .ps60-strengths { margin-top:30px; }
+}
+/* Path chooser (owner pick A, 2026-12-01): two hanging signs at the fork of
+   the valley path. Quick path opens the 60-second deck; Full tour opens the
+   restored "Chapters of the valley" deck (js/present-full.js). */
+.present[data-deck="choose"] .ps60-copy { width:min(100%,640px); }
+.present[data-deck="choose"] .ps60-paths { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:clamp(18px,2.4vw,34px); width:min(100%,640px); margin-top:34px; }
+.present[data-deck="choose"] .ps60-path { min-width:0; text-align:center; }
+.present[data-deck="choose"] .ps60-sign {
+  position:relative; display:block; width:100%; aspect-ratio:2172/724; margin:0; padding:0; border:0; border-radius:0;
+  background:url('../assets/selected/section-wood-sign-web-v1.webp') center/100% 100% no-repeat; color:#f6e7c4; cursor:pointer;
+  transform-origin:50% 0; transition:transform .25s ease; filter:drop-shadow(0 6px 9px #2a221640); box-shadow:none;
+}
+.present[data-deck="choose"] .ps60-sign > span { position:absolute; inset:30% 8% 9%; display:flex; flex-direction:column; justify-content:center; align-items:center; gap:3px; }
+.present[data-deck="choose"] .ps60-sign b { font:600 clamp(1.1rem,1.75vw,1.55rem)/1.1 var(--display,Georgia,serif); text-shadow:0 1px 0 #1d120a; }
+.present[data-deck="choose"] .ps60-sign small { font:700 clamp(.6rem,.8vw,.72rem)/1.25 var(--label,sans-serif); letter-spacing:.09em; text-transform:uppercase; opacity:.9; }
+.present[data-deck="choose"] .ps60-sign:hover { transform:rotate(-3deg) translateY(3px); }
+.present[data-deck="choose"] .ps60-sign:focus-visible { outline:3px solid var(--ps60-focus); outline-offset:4px; border-radius:6px; transform:none; }
+.present[data-deck="choose"] .ps60-controls { justify-content:flex-end; }
+.present[data-deck="choose"] .ps60-sign.is-chosen { animation:ps60Swing .32s ease-out; }
+.present[data-deck="choose"] .ps60-path-note { margin:12px 0 0; color:var(--ps60-muted); font:400 clamp(.9rem,1.1vw,1rem)/1.45 var(--sans,sans-serif); }
+.present[data-deck="choose"] .ps60-path-keys { margin:28px 0 0; color:var(--ps60-muted); font:500 .78rem/1.4 var(--label,sans-serif); letter-spacing:.05em; }
+@keyframes ps60Swing { 0% { transform:rotate(0); } 40% { transform:rotate(-7deg) translateY(4px); } 100% { transform:rotate(2deg); } }
+@media(max-width:700px) {
+  .present[data-deck="choose"] .ps60-paths { grid-template-columns:minmax(0,1fr); max-width:330px; gap:26px; margin-top:26px; }
+  .present[data-deck="choose"] .ps60-path-note { margin-top:8px; }
+  .present[data-deck="choose"] .ps60-path-keys { display:none; }
+  .present[data-deck="choose"] .present-hud { min-height:64px; }
+  .present[data-deck="choose"] .ps60-controls { justify-content:flex-end; }
+}
+@media(max-height:520px) and (min-width:701px) {
+  .present[data-deck="choose"] .ps60-paths { margin-top:18px; width:min(100%,560px); }
+  .present[data-deck="choose"] .ps60-path-keys { display:none; }
+}
+@media(prefers-reduced-motion:reduce) {
+  .present[data-deck="choose"] .ps60-sign,.present[data-deck="choose"] .ps60-sign.is-chosen { transition:none; animation:none; }
+  .present:where(:not([data-deck="full"])) .ps60-slide { animation:none; }
+  .present:where(:not([data-deck="full"])) .pr-suu { transition:none; }
+}

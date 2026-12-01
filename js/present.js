@@ -1,595 +1,393 @@
-/* ============================================================
-   present.js v2 - "Chapters of the valley".
-   Press P (or the play button): the page chrome steps aside and
-   the painted valley stays LIVE behind the deck, dimmed by a
-   scrim (--present-dim, default .6) - words sit on parchment
-   panels so they stay crisp at any hour. Presentation progress
-   drives the sky: dawn on the title, night on the closing
-   letter (PORTFOLIO_WORLD.holdTime). Suu walks a painted road
-   in the HUD as the progress bar; station dots jump chapters
-   (also number keys 1-9). Autoplay chip = kiosk loop (8s).
-   Presenter clock in the HUD. Featured slides carry no mini game.
-   Esc exits and hands the sky back to the scroll.
-   ============================================================ */
+/* Five clear chapters, sixty seconds. Presentation keeps real evidence separate
+   from painted scenery and never mounts the page's interactive games.
+   P / the Presentation button first opens a path chooser: Quick path = this
+   deck; Full tour = the restored long deck in js/present-full.js. */
 (function () {
-  "use strict";
-
-  var AUTO_MS = 8000;
-
-  var App, open = false, idx = 0, slides = [], stations = [];
-  var autoOn = false, autoTimer = null;
-  var clockIv = null, clockT0 = 0;
-  var returnFocus = null;
-  var reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-  function $(s, r) { return (r || document).querySelector(s); }
+  'use strict';
+  var mode = null; // 'choose' | 'quick' while open
+  var choosing = false;
+  var DURATIONS = [8000, 20000, 15000, 10000, 7000];
+  var STARTS = [0, 8000, 28000, 43000, 53000];
+  var TOTAL = 60000;
+  var CHAPTERS = ['who', 'do', 'castle', 'strengths', 'closing'];
+  var LABELS = ['Who I am', 'DO Rename', "Kellie's Castle", 'What I bring', "Let's connect"];
+  var App, open = false, idx = 0, playing = false, started = false, complete = false;
+  var elapsed = 0, anchor = 0, timer = null, ticker = null, returnFocus = null;
+  var oldOverflow = '', oldScroll = [0, 0], inertStates = [], wired = false;
+  var touchStart = null, focusTimer = null, focusGeneration = 0;
+  function $(selector) { return document.querySelector(selector); }
   function el(tag, cls, text) {
-    var n = document.createElement(tag);
-    if (cls) n.className = cls;
-    if (text !== undefined) n.textContent = text;
-    return n;
+    var node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    return node;
   }
-  function suuSVG() { return App && App.suuSprite ? App.suuSprite() : ""; }
-  /* every slide panel is a letter: airmail frame (CSS) + postage stamp */
-  function panelEl(cls) {
-    var p = el("div", "ps-panel" + (cls ? " " + cls : ""));
-    p.appendChild(el("span", "ps-stamp", (App.content.identity.monogram || "XE")));
-    return p;
+  function identity() { return (App && App.content && App.content.identity) || {}; }
+  function safeString(value, fallback) { return typeof value === 'string' && value.trim() ? value : fallback; }
+  function currentElapsed() {
+    return Math.max(0, Math.min(TOTAL, elapsed + (playing ? performance.now() - anchor : 0)));
   }
-  function firstSentence(s) {
-    var m = (s || "").match(/^[\s\S]*?[.!?](?=\s|$)/);
-    return m ? m[0].trim() : (s || "");
+  function elapsedChapter(ms) {
+    for (var i = STARTS.length - 1; i >= 0; i--) if (ms >= STARTS[i]) return i;
+    return 0;
   }
-  function holdTime(t) {
-    if (window.PORTFOLIO_WORLD && window.PORTFOLIO_WORLD.holdTime) window.PORTFOLIO_WORLD.holdTime(t);
+  function clearTimers() {
+    clearTimeout(timer); clearInterval(ticker); timer = null; ticker = null;
   }
-  function releaseTime() {
-    if (window.PORTFOLIO_WORLD && window.PORTFOLIO_WORLD.release) window.PORTFOLIO_WORLD.release();
+  function captionedImage(source, alternative, caption) {
+    var figure = el('figure', 'ps60-evidence');
+    var img = el('img'); img.src = source; img.alt = alternative;
+    img.decoding = 'async'; img.addEventListener('error', function () {
+      figure.classList.add('is-unavailable');
+      img.hidden = true;
+      var fallback = el('p', 'ps60-evidence-fallback', 'Image unavailable. Explore the project on the portfolio.');
+      figure.insertBefore(fallback, figure.firstChild);
+    }, { once: true });
+    figure.appendChild(img); figure.appendChild(el('figcaption', null, caption));
+    return figure;
   }
-
-  /* ---------- painted pieces ---------- */
-  function bannerSVG(label) {
-    return '<svg viewBox="0 0 640 240" aria-hidden="true">' +
-      '<ellipse cx="320" cy="224" rx="180" ry="10" fill="rgba(60,50,30,.18)"/>' +
-      '<rect x="308" y="60" width="24" height="164" fill="#8a6242" stroke="#5d4a33" stroke-width="3"/>' +
-      '<path d="M60 36 H580 L612 84 L580 132 H60 L28 84 Z" fill="#f7ecd2" stroke="#5d4a33" stroke-width="4" stroke-linejoin="round"/>' +
-      '<path d="M76 50 H564" stroke="#5d4a33" stroke-width="1.6" opacity=".25"/>' +
-      '<path d="M76 118 H564" stroke="#5d4a33" stroke-width="1.6" opacity=".25"/>' +
-      '<text x="320" y="96" text-anchor="middle" font-size="34" font-weight="800" fill="#4a3a26" letter-spacing="2">' + label + "</text>" +
-      "</svg>";
+  function copyFor(slide, kicker, heading, sub) {
+    var copy = el('div', 'ps60-copy');
+    copy.appendChild(el('p', 'ps60-kicker', kicker));
+    var title = el(idx === 0 ? 'h1' : 'h2', 'ps60-title', heading);
+    title.id = 'present-slide-title'; copy.appendChild(title);
+    if (sub) copy.appendChild(el('p', 'ps60-sub', sub));
+    slide.appendChild(copy); return copy;
   }
-
-  /* ---------- slide builders ---------- */
-  /* the postmark that cancels the title slide's stamp - a letter that has
-     actually travelled. Static part of the slide (so it survives a skip and a
-     walk back to slide 1); origami.js only animates it thunking down. */
-  var MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
-  function postmarkEl() {
-    var d = new Date();
-    var n = el("span", "ps-postmark");
-    n.innerHTML = '<svg viewBox="0 0 100 100" aria-hidden="true">' +
-      '<circle cx="50" cy="50" r="40" fill="none" stroke="currentColor" stroke-width="3"/>' +
-      '<circle cx="50" cy="50" r="32" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="4 4"/>' +
-      '<path d="M14 40 H86 M14 60 H86" stroke="currentColor" stroke-width="2" opacity=".75"/>' +
-      '<text x="50" y="33" text-anchor="middle" font-size="11" font-weight="700" fill="currentColor" letter-spacing="1">XE STUDIO</text>' +
-      '<text x="50" y="55" text-anchor="middle" font-size="14" font-weight="700" fill="currentColor" letter-spacing="1">' +
-      d.getDate() + " " + MONTHS[d.getMonth()] + "</text>" +
-      '<text x="50" y="76" text-anchor="middle" font-size="10" font-weight="700" fill="currentColor" letter-spacing="1">' +
-      d.getFullYear() + "</text>" +
-      "</svg>";
-    return n;
+  function goToSection(id) {
+    exit({ restoreFocus: false });
+    var target = document.getElementById(id);
+    if (target) {
+      target.scrollIntoView({ block: 'start', behavior: 'instant' });
+      var focus = target.querySelector('button,a[href],h1,h2');
+      if (focus) {
+        var oldTab = focus.getAttribute('tabindex');
+        if (!focus.matches('button,a[href]')) focus.setAttribute('tabindex', '-1');
+        focus.focus({ preventScroll: true });
+        if (oldTab === null && !focus.matches('button,a[href]')) focus.addEventListener('blur', function () { focus.removeAttribute('tabindex'); }, { once: true });
+      }
+    }
   }
-
-  function slideTitle() {
-    var c = App.content;
-    var s = el("div", "present-slide");
-    var p = panelEl("ps-center");
-    p.appendChild(postmarkEl());
-    var seal = el("div", "ps-seal", c.identity.monogram || "XE");
-    p.appendChild(seal);
-    p.appendChild(el("p", "ps-kicker", "XE Studio — a portfolio you can walk through"));
-    p.appendChild(el("h1", null, c.identity.name));
-    p.appendChild(el("p", "ps-sub", c.identity.title + " · " + c.identity.tagline));
-    p.appendChild(el("p", "ps-note", "→ to walk · 1-9 jump chapters · Esc leaves the valley"));
-    s.appendChild(p);
-    return s;
+  function sectionButton(label, id, primary) {
+    var button = el('button', 'ps60-action' + (primary ? ' is-primary' : ''), label);
+    button.type = 'button'; button.addEventListener('click', function () { goToSection(id); });
+    return button;
   }
-
-  function slideWho() {
-    var c = App.content;
-    var s = el("div", "present-slide");
-    var p = panelEl("ps-two");
-    var left = el("div", "ps-photo-col");
-    if (c.identity.photo) {
-      var ph = el("div", "ps-photo");
-      var img = document.createElement("img");
-      img.src = c.identity.photo; img.alt = c.identity.name;
-      ph.appendChild(img);
-      ph.appendChild(el("span", "ps-photo-cap", c.identity.photoCaption || "hello"));
-      left.appendChild(ph);
+  function renderSlide() {
+    var host = $('#present-stage'), box = $('#present');
+    var slide = el('div', 'present-slide ps60-slide');
+    box.dataset.chapter = CHAPTERS[idx]; host.replaceChildren(slide); host.scrollTop = 0;
+    if (idx === 0) {
+      var who = identity();
+      var intro = copyFor(slide, 'A 60-second walk through my work', safeString(who.name, 'Ng Xue En'),
+        safeString(who.title, 'Business System Analyst & Creative Technologist'));
+      intro.appendChild(el('p', 'ps60-summary', 'I build useful systems and interactive worlds.'));
+    } else if (idx === 1) {
+      var work = copyFor(slide, 'DO Rename · work systems', 'From delivery orders to verified, filed records');
+      var summary = el('dl', 'ps60-summary');
+      [['Problem', 'Repetitive document checks'], ['Built', 'Automated inspection and routing'], ['Outcome', 'Verified, correctly filed orders']].forEach(function (pair) {
+        var row = el('div'); row.appendChild(el('dt', null, pair[0])); row.appendChild(el('dd', null, pair[1])); summary.appendChild(row);
+      });
+      work.appendChild(summary);
+      slide.appendChild(captionedImage('assets/selected/presentation-do-demo-v1.webp',
+        'Document Mill demonstration showing sample orders, a document preview and inspection controls',
+        'Interactive demonstration · synthetic sample orders'));
+    } else if (idx === 2) {
+      var castle = copyFor(slide, "Kellie's Castle · interactive worlds", 'Interactive worlds, built to explore', 'A playable castle experience');
+      castle.appendChild(el('p', 'ps60-summary', 'Creative storytelling meets technical execution.'));
+      var evidence = captionedImage('assets/fyp/01-blender-castle.jpg',
+        "Original Kellie's Castle FYP screenshot showing my castle model in Blender",
+        'Original FYP evidence - castle modelling and VR-360 exploration');
+      var detail = el('div', 'ps60-evidence-detail');
+      var vr = el('img'); vr.src = 'assets/fyp/16-vr360.jpg'; vr.alt = 'Original FYP screenshot showing the VR-360 exploration interface';
+      detail.appendChild(vr); detail.appendChild(el('span', null, 'VR-360')); evidence.appendChild(detail); slide.appendChild(evidence);
+    } else if (idx === 3) {
+      var strengths = copyFor(slide, 'What I bring', 'Three strengths. One practical approach.');
+      var columns = el('div', 'ps60-strengths');
+      [['Automation', 'Reduce repetitive work.'], ['Systems analysis', 'Turn needs into working systems.'], ['Interactive design', 'Make complex ideas tangible.']].forEach(function (pair, i) {
+        var item = el('article'); var mark = el('span', 'ps60-strength-mark'); mark.setAttribute('aria-hidden', 'true');
+        var cog = '<circle cx="24" cy="24" r="13" fill="none" stroke="currentColor" stroke-width="8"/>';
+        for (var tooth=0; tooth<8; tooth++) cog += '<rect x="20" y="1" width="8" height="12" rx="1" fill="currentColor" transform="rotate('+(tooth*45)+' 24 24)"/>';
+        mark.innerHTML = '<svg viewBox="0 0 48 48" focusable="false">' + [cog,
+          '<circle cx="20" cy="20" r="12" fill="none" stroke="currentColor" stroke-width="4"/><path d="M29 29L43 43" stroke="currentColor" stroke-width="5" stroke-linecap="round"/>',
+          '<path d="M13 12h22c6 0 10 18 10 23 0 5-5 7-9 2l-6-5H18l-6 5C8 42 3 40 3 35c0-5 4-23 10-23Z" fill="none" stroke="currentColor" stroke-width="4"/><path d="M15 18v11m-5-5h11" stroke="currentColor" stroke-width="3"/><circle cx="34" cy="20" r="2" fill="currentColor"/><circle cx="38" cy="26" r="2" fill="currentColor"/>'][i] + '</svg>';
+        item.appendChild(mark);
+        item.appendChild(el('h3', null, pair[0])); item.appendChild(el('p', null, pair[1])); columns.appendChild(item);
+      });
+      strengths.appendChild(columns);
     } else {
-      left.appendChild(el("div", "ps-seal", c.identity.monogram || "XE"));
+      var closing = copyFor(slide, "Let's connect", "Let's build something useful.", 'Explore the work. Start a conversation.');
+      var actions = el('div', 'ps60-actions');
+      actions.appendChild(sectionButton('View portfolio', 'projects', true));
+      var email = safeString(identity().email, '');
+      if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        var mail = el('a', 'ps60-action', 'Get in touch'); mail.href = 'mailto:' + email;
+        mail.addEventListener('click', exit); actions.appendChild(mail);
+      } else actions.appendChild(sectionButton('Get in touch', 'contact', false));
+      closing.appendChild(actions);
+      closing.appendChild(el('p', 'ps60-signature', safeString(identity().name, 'Ng Xue En')));
     }
-    p.appendChild(left);
-    var right = el("div");
-    right.appendChild(el("p", "ps-kicker", "who I am"));
-    right.appendChild(el("h2", null, "Systems by day. Worlds by night."));
-    right.appendChild(el("p", "ps-body", c.identity.summary));
-    if (c.now && c.now.length) {
-      var nowH = el("p", "ps-kicker ps-gap", "now");
-      right.appendChild(nowH);
-      var ul = el("ul", "ps-now");
-      c.now.forEach(function (it) { ul.appendChild(el("li", null, it)); });
-      right.appendChild(ul);
-    }
-    var stats = el("div", "ps-stats");
-    (c.hero.stats || []).forEach(function (st) {
-      var d = el("div");
-      d.appendChild(el("b", null, st.value));
-      d.appendChild(el("span", null, st.label));
-      stats.appendChild(d);
-    });
-    right.appendChild(stats);
-    p.appendChild(right);
-    s.appendChild(p);
-    return s;
+    syncHud();
   }
-
-  function slideBanner(label, line) {
-    return function () {
-      var s = el("div", "present-slide ps-banner");
-      var b = el("div");
-      b.innerHTML = bannerSVG(label);
-      s.appendChild(b);
-      s.appendChild(el("p", "ps-banner-line", line));
-      return s;
-    };
+  function makeControl(id, text, label, action) {
+    var button = el('button', null, text); button.id = id; button.type = 'button';
+    if (label) button.setAttribute('aria-label', label);
+    button.addEventListener('click', action); return button;
   }
-
-  /* no mini game on a slide: the deck is for telling, the page is for playing */
-  function slideFeatured(p) {
-    return function () {
-      var s = el("div", "present-slide");
-      var panel = panelEl("ps-feature");
-      var left = el("div");
-      left.appendChild(el("p", "ps-kicker", (App.CATEGORY_LABELS[p.category] || p.category) + " · " + (p.year || "")));
-      left.appendChild(el("h2", null, p.title));
-      var meta = el("p", "ps-meta");
-      meta.appendChild(el("span", "badge " + p.status, p.status));
-      meta.appendChild(el("span", "ps-period", " " + (p.period || "")));
-      left.appendChild(meta);
-      left.appendChild(el("p", "ps-sub", p.subtitle));
-      var box = el("div", "ps-case");
-      [["THE PROBLEM", p.problem], ["WHAT I BUILT", p.action], ["THE RESULT", p.outcome]].forEach(function (pair) {
-        var para = el("p");
-        para.appendChild(el("b", null, pair[0]));
-        para.appendChild(document.createTextNode(firstSentence(pair[1])));
-        box.appendChild(para);
-      });
-      left.appendChild(box);
-      if (p.impact) left.appendChild(el("p", "ps-quote", p.impact));
-      panel.appendChild(left);
-      s.appendChild(panel);
-      return s;
-    };
-  }
-
-  function slideShelf(items, label) {
-    return function () {
-      var s = el("div", "present-slide");
-      var panel = panelEl();
-      panel.appendChild(el("p", "ps-kicker", label));
-      var grid = el("div", "ps-shelf");
-      items.forEach(function (p) {
-        var card = el("div", "ps-card");
-        var top = el("p", "ps-meta");
-        top.appendChild(el("span", "badge " + p.status, p.status));
-        top.appendChild(el("span", "ps-period", " " + (p.year || "")));
-        card.appendChild(top);
-        card.appendChild(el("h4", null, p.title));
-        card.appendChild(el("p", "ps-card-sub", p.subtitle));
-        var chips = el("p", "ps-chips");
-        (p.stack || []).slice(0, 3).forEach(function (t) { chips.appendChild(el("span", "tag", t)); });
-        card.appendChild(chips);
-        grid.appendChild(card);
-      });
-      panel.appendChild(grid);
-      s.appendChild(panel);
-      return s;
-    };
-  }
-
-  function slideToolbox() {
-    var c = App.content;
-    var s = el("div", "present-slide");
-    var panel = panelEl();
-    panel.appendChild(el("p", "ps-kicker", "the toolbox"));
-    panel.appendChild(el("h2", null, "What I build with"));
-    var grid = el("div", "ps-trays");
-    (c.skills || []).forEach(function (g) {
-      var tray = el("div", "ps-tray");
-      tray.appendChild(el("b", null, g.group));
-      var ul = el("ul");
-      /* skills[] carries {core,also} of {name,card,note} since 2026-08-12.
-         `items` is the pre-reshape shape and can still arrive from a saved
-         localStorage copy, so read both rather than throwing mid-slide. */
-      var tools = (g.core || []).concat(g.also || []);
-      if (!tools.length && g.items) tools = g.items;
-      tools.forEach(function (it) {
-        ul.appendChild(el("li", "tag", (it && it.name) || it));
-      });
-      tray.appendChild(ul);
-      grid.appendChild(tray);
-    });
-    panel.appendChild(grid);
-    s.appendChild(panel);
-    return s;
-  }
-
-  function slideJourney() {
-    var s = el("div", "present-slide");
-    var panel = panelEl("ps-wide");
-    panel.appendChild(el("p", "ps-kicker", "the journey"));
-    panel.appendChild(el("h2", null, "The road so far"));
-    var host = el("div", "ps-journey");
-    panel.appendChild(host);
-    s.appendChild(panel);
-    s._after = function () {
-      var done = false;
-      try {
-        // the parked "All chapters" train, not the ride: click a carriage to read it
-        if (App.buildOverview) { App.buildOverview(App.content, host); done = !!host.firstChild; }
-      } catch (e) { done = false; }
-      if (!done) {   // quiet fallback: compact timeline
-        host.innerHTML = "";
-        App.content.timeline.forEach(function (t) {
-          var row = el("p", "ps-tl");
-          row.appendChild(el("b", null, t.period + "  "));
-          row.appendChild(document.createTextNode(t.role + " — " + t.org));
-          host.appendChild(row);
-        });
-      }
-    };
-    return s;
-  }
-
-  function slideAchievements() {
-    var c = App.content;
-    var s = el("div", "present-slide");
-    var panel = panelEl();
-    panel.appendChild(el("p", "ps-kicker", "hall of achievements"));
-    panel.appendChild(el("h2", null, "Every honour, era by era"));
-    var list = c.achievements || [], eras = c.achievementEras || {};
-    panel.appendChild(el("p", "ps-tally-line", list.length + " achievements collected · still counting"));
-    (App.ACH_ERA_ORDER || []).forEach(function (eraKey) {
-      var items = list.filter(function (a) { return a.era === eraKey; });
-      if (!items.length) return;
-      var era = el("div", "ps-era");
-      var head = el("p", "ps-era-head");
-      head.appendChild(el("b", null, (eras[eraKey] || {}).label || eraKey));
-      head.appendChild(el("span", "ps-era-cap", (eras[eraKey] || {}).caption || ""));
-      era.appendChild(head);
-      var grid = el("div", "ps-medals");
-      items.forEach(function (a) {
-        var cat = (App.ACH_CATEGORIES || {})[a.category];
-        var card = el("div", "ps-medal");
-        card.appendChild(el("span", "ps-medal-ico", (cat && cat.icon) || "🏅"));
-        var txt = el("div");
-        txt.appendChild(el("b", null, a.title));
-        if (a.year) txt.appendChild(el("span", "ps-medal-year", a.year));
-        card.appendChild(txt);
-        grid.appendChild(card);
-      });
-      era.appendChild(grid);
-      panel.appendChild(era);
-    });
-    s.appendChild(panel);
-    return s;
-  }
-
-  // "back to the site" button for the closing slide - leaves the deck and
-  // returns to the top of index.html. Works on phone and desktop.
-  function backToSiteBtn() {
-    var back = el("button", "btn btn-ghost ps-back", "← Back to the site");
-    back.addEventListener("click", function () {
-      var og = origami();
-      var leave = function () { exit(); window.scrollTo(0, 0); };
-      // fold the letter into the crane and fly it off, THEN return to the site
-      if (og && og.flyOff) { back.disabled = true; og.flyOff(leave); }
-      else leave();
-    });
-    return back;
-  }
-
-  function slideClosing() {
-    var s = el("div", "present-slide");
-    // the site's real airmail letter, cloned - identical by construction
-    // (stamp, hand underline, icon chips, dashed frame all come along)
-    var card = document.querySelector("#contact .contact-card");
-    if (card) {
-      var wrap = el("div", "ps-letter-wrap");
-      var clone = card.cloneNode(true);
-      clone.classList.remove("reveal");
-      clone.classList.add("in");
-      wrap.appendChild(clone);
-      s.appendChild(wrap);
-      s.appendChild(backToSiteBtn());
-      return s;
-    }
-    // fallback if the page's card is ever missing
-    var c = App.content;
-    var panel = panelEl("ps-center ps-letter");
-    panel.appendChild(el("p", "ps-kicker", "thank you"));
-    panel.appendChild(el("h1", null, "Let's talk."));
-    panel.appendChild(el("p", "ps-body", c.contact.message));
-    var mail = el("a", "btn btn-primary", c.contact.cta || "Email me");
-    mail.href = "mailto:" + c.identity.email;
-    panel.appendChild(mail);
-    s.appendChild(panel);
-    s.appendChild(backToSiteBtn());
-    return s;
-  }
-
-  /* ---------- deck assembly ---------- */
-  var CHAPTER_LINES = {
-    work: "the systems that run the company while everyone sleeps",
-    game: "the worlds built after dark",
-    academic: "where the discipline was learned — by hand"
-  };
-  var CHAPTER_TITLES = { work: "WORK SYSTEMS", game: "WORLDS & GAMES", academic: "ACADEMIC FOUNDATIONS" };
-
-  function buildDeck() {
-    var c = App.content;
-    slides = [];
-    // center: short "divider" slides (title, chapter banners, closing) sit in
-    // the middle of the stage; content slides stay top-aligned so nothing clips.
-    function add(station, build, center) { slides.push({ station: station || null, build: build, center: !!center }); }
-
-    add("Title", slideTitle, true);
-    add("Who I am", slideWho);
-    ["work", "game", "academic"].forEach(function (cat) {
-      var all = c.projects.filter(function (p) { return p.category === cat; });
-      if (!all.length) return;
-      add(App.CATEGORY_LABELS[cat] || cat, slideBanner(CHAPTER_TITLES[cat] || cat.toUpperCase(), CHAPTER_LINES[cat] || ""), true);
-      all.filter(function (p) { return p.featured; }).forEach(function (p) { add(null, slideFeatured(p)); });
-      var rest = all.filter(function (p) { return !p.featured; });
-      for (var i = 0; i < rest.length; i += 6) {
-        add(null, slideShelf(rest.slice(i, i + 6),
-          (App.CATEGORY_LABELS[cat] || cat) + " — the rest of the shelf"));
-      }
-    });
-    add("Toolbox", slideToolbox);
-    add("Journey", slideJourney);
-    add("Achievements", slideAchievements);
-    add("Closing", slideClosing, true);
-
-    stations = [];
-    slides.forEach(function (s, i) { if (s.station) stations.push({ idx: i, label: s.station }); });
-  }
-
-  /* ---------- HUD: the painted road ---------- */
   function buildHud() {
-    var hud = $("#present .present-hud");
-    hud.innerHTML = "";
-    hud.appendChild(el("span", "pr-hint", "← → walk · 1-9 chapters · Esc leave"));
-
-    var road = el("div", "pr-road");
-    stations.forEach(function (st, si) {
-      var dot = el("button", "pr-dot");
-      dot.title = (si + 1) + ". " + st.label;
-      dot.style.left = (slides.length > 1 ? st.idx / (slides.length - 1) * 100 : 0) + "%";
-      dot.addEventListener("click", function () { manual(); show(st.idx); });
-      road.appendChild(dot);
+    var hud = $('#present .present-hud'); hud.replaceChildren();
+    var controls = el('div', 'ps60-controls');
+    controls.appendChild(makeControl('present-prev', '←', 'Previous slide', function () { show(idx - 1); }));
+    var counter = el('span'); counter.id = 'present-counter'; counter.setAttribute('aria-live', 'polite'); counter.setAttribute('aria-atomic', 'true'); controls.appendChild(counter);
+    controls.appendChild(makeControl('present-next', '→', 'Next slide', function () { show(idx + 1); }));
+    controls.appendChild(makeControl('present-auto', 'Play 60s', null, togglePlayback));
+    var road = el('div', 'pr-road'); road.setAttribute('role', 'group'); road.setAttribute('aria-label', 'Presentation chapters');
+    LABELS.forEach(function (label, index) {
+      var dot = el('button', 'pr-dot'); dot.type = 'button'; dot.setAttribute('aria-label', (index + 1) + '. ' + label); dot.title = label;
+      dot.style.left = (index * 25) + '%'; dot.addEventListener('click', function () { show(index); }); road.appendChild(dot);
     });
-    var suu = el("span", "pr-suu");
-    suu.innerHTML = suuSVG();
-    road.appendChild(suu);
-    hud.appendChild(road);
-
-    var plates = el("div", "pr-plates");
-    var counter = el("span", "pr-plate");
-    counter.id = "present-counter";
-    plates.appendChild(counter);
-    var clock = el("span", "pr-plate pr-clock", "0:00");
-    clock.id = "present-clock";
-    plates.appendChild(clock);
-    var auto = el("button", "pr-auto", "auto ▶");
-    auto.id = "present-auto";
-    auto.title = "kiosk mode: advance every " + (AUTO_MS / 1000) + "s, loop at the end";
-    auto.addEventListener("click", toggleAuto);
-    plates.appendChild(auto);
-    hud.appendChild(plates);
+    var suu = el('span', 'pr-suu'); suu.setAttribute('aria-hidden', 'true');
+    if (App && typeof App.suuSprite === 'function') suu.innerHTML = App.suuSprite();
+    road.appendChild(suu); controls.appendChild(road);
+    var clock = el('span'); clock.id = 'present-clock'; clock.setAttribute('aria-label', 'Walkthrough elapsed time'); controls.appendChild(clock);
+    controls.appendChild(makeControl('present-exit', 'Exit', 'Exit presentation', exit)); hud.appendChild(controls);
+  }
+  function fullDeck() { return window.PORTFOLIO_PRESENT_FULL; }
+  function renderChooser() {
+    var box = $('#present'), host = $('#present-stage');
+    mode = 'choose'; choosing = false;
+    box.dataset.deck = 'choose'; box.dataset.chapter = 'choose';
+    box.setAttribute('aria-label', 'Choose a portfolio walkthrough');
+    var hud = $('#present .present-hud'); hud.replaceChildren();
+    var controls = el('div', 'ps60-controls');
+    controls.appendChild(makeControl('present-exit', 'Exit', 'Exit presentation', exit)); hud.appendChild(controls);
+    var slide = el('div', 'present-slide ps60-slide ps60-choose');
+    var copy = el('div', 'ps60-copy');
+    copy.appendChild(el('p', 'ps60-kicker', 'Before we start'));
+    var title = el('h1', 'ps60-title', 'Which way shall we walk?'); title.id = 'present-slide-title'; copy.appendChild(title);
+    copy.appendChild(el('p', 'ps60-sub', 'Pick the path that fits your time. You can leave at any moment.'));
+    var paths = el('div', 'ps60-paths'); paths.setAttribute('role', 'group'); paths.setAttribute('aria-label', 'Walkthrough paths');
+    [['quick', 'Quick path', '60 seconds · 5 stops', 'Plays by itself. Pause any time.'],
+     ['full', 'Full tour', 'Every project · your pace', 'Every project, toolbox, journey and hall.']].forEach(function (path, i) {
+      var wrap = el('div', 'ps60-path');
+      var sign = el('button', 'ps60-sign'); sign.type = 'button'; sign.dataset.path = path[0];
+      var label = el('span'); label.appendChild(el('b', null, path[1])); label.appendChild(el('small', null, path[2]));
+      sign.appendChild(label);
+      var note = el('p', 'ps60-path-note', path[3]); note.id = 'ps60-path-note-' + path[0];
+      sign.setAttribute('aria-describedby', note.id);
+      sign.addEventListener('click', function () { choosePath(path[0]); });
+      wrap.appendChild(sign); wrap.appendChild(note); paths.appendChild(wrap);
+    });
+    copy.appendChild(paths);
+    copy.appendChild(el('p', 'ps60-path-keys', 'Press 1 or 2 · Esc to leave'));
+    slide.appendChild(copy); host.replaceChildren(slide); host.scrollTop = 0;
+    paths.querySelector('button').focus({ preventScroll: true });
+  }
+  function startQuick() {
+    var box = $('#present');
+    mode = 'quick'; idx = 0; box.dataset.deck = 'quick';
+    box.setAttribute('aria-label', '60-second portfolio walkthrough');
+    buildHud(); renderSlide(); $('#present-auto').focus({ preventScroll: true });
+  }
+  function startFull() {
+    var full = fullDeck();
+    if (!full) { startQuick(); return; } // optional script missing: keep a working deck
+    var back = returnFocus;
+    exit({ restoreFocus: false });
+    full.enter(back);
+  }
+  function choosePath(path) {
+    if (!open || mode !== 'choose' || choosing) return;
+    choosing = true;
+    var sign = $('#present .ps60-sign[data-path="' + path + '"]');
+    var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (sign && !reduced) sign.classList.add('is-chosen');
+    setTimeout(function () {
+      if (!open || mode !== 'choose') return;
+      if (path === 'full') startFull(); else startQuick();
+    }, reduced ? 0 : 320);
   }
   function syncHud() {
-    $("#present-counter").textContent = (idx + 1) + " / " + slides.length;
-    var road = $("#present .pr-road");
-    var dots = road.querySelectorAll(".pr-dot");
-    stations.forEach(function (st, si) {
-      var on = idx >= st.idx && (si === stations.length - 1 || idx < stations[si + 1].idx);
-      dots[si].classList.toggle("on", on);
+    if (!open || mode !== 'quick') return;
+    var ms = currentElapsed(), sec = Math.floor(ms / 1000), box = $('#present');
+    $('#present-counter').textContent = (idx + 1) + ' of 5';
+    $('#present-clock').textContent = Math.floor(sec / 60) + ':' + ('0' + sec % 60).slice(-2) + ' / 1:00';
+    $('#present-prev').disabled = idx === 0; $('#present-next').disabled = idx === 4;
+    var auto = $('#present-auto'); auto.textContent = playing ? 'Pause' : complete ? 'Replay 60s' : started ? 'Resume' : 'Play 60s';
+    auto.setAttribute('aria-pressed', String(playing));
+    auto.setAttribute('aria-label', playing ? 'Pause walkthrough' : complete ? 'Replay 60-second walkthrough' : started ? 'Resume walkthrough' : 'Play 60-second walkthrough');
+    box.classList.toggle('is-playing', playing); box.classList.toggle('is-complete', complete);
+    box.querySelectorAll('.pr-dot').forEach(function (dot, index) {
+      dot.classList.toggle('on', index <= idx);
+      if (index === idx) dot.setAttribute('aria-current', 'step'); else dot.removeAttribute('aria-current');
     });
-    var suu = road.querySelector(".pr-suu");
-    suu.style.left = (slides.length > 1 ? idx / (slides.length - 1) * 100 : 0) + "%";
-    if (!reduced) {
-      suu.classList.remove("hop");
-      void suu.offsetWidth;
-      suu.classList.add("hop");
+    box.querySelector('.pr-suu').style.left = (idx * 25) + '%';
+    box.style.setProperty('--present-progress', String(ms / TOTAL));
+  }
+  function pause() {
+    if (playing) elapsed = currentElapsed();
+    playing = false; clearTimers(); syncHud();
+  }
+  function advance() {
+    if (!open || !playing) return;
+    elapsed = currentElapsed(); anchor = performance.now();
+    if (elapsed >= TOTAL) {
+      elapsed = TOTAL; playing = false; complete = true; clearTimers();
+      if (idx !== 4) { idx = 4; renderSlide(); } else syncHud();
+      return;
+    }
+    var next = elapsedChapter(elapsed);
+    if (next !== idx) { idx = next; renderSlide(); }
+    syncHud(); scheduleBoundary();
+  }
+  function scheduleBoundary() {
+    clearTimeout(timer);
+    if (!open || !playing) return;
+    var ms = currentElapsed(); var next = idx === 4 ? TOTAL : STARTS[idx + 1];
+    timer = setTimeout(advance, Math.max(1, next - ms));
+  }
+  function play() {
+    if (!open || mode !== 'quick' || document.hidden) return;
+    if (!started || complete) { elapsed = 0; idx = 0; complete = false; renderSlide(); }
+    started = true; playing = true; anchor = performance.now();
+    clearTimers(); ticker = setInterval(syncHud, 250); syncHud(); scheduleBoundary();
+  }
+  function togglePlayback() { if (playing) pause(); else play(); }
+  function show(value) {
+    if (!open || mode !== 'quick') return;
+    var number = Number(value); if (!Number.isFinite(number)) return;
+    pause(); idx = Math.max(0, Math.min(4, Math.floor(number)));
+    elapsed = STARTS[idx]; complete = false; renderSlide();
+  }
+  function setPageInert(on) {
+    if (on) {
+      inertStates = [];
+      Array.prototype.forEach.call(document.body.children, function (node) {
+        if (node.id === 'present' || !(node instanceof HTMLElement)) return;
+        inertStates.push([node, node.inert]); node.inert = true;
+      });
+    } else {
+      inertStates.forEach(function (entry) { if (entry[0].isConnected) entry[0].inert = entry[1]; }); inertStates = [];
     }
   }
-
-  /* ---------- autoplay + clock ---------- */
-  function toggleAuto() {
-    autoOn = !autoOn;
-    var b = $("#present-auto");
-    if (b) { b.classList.toggle("on", autoOn); b.textContent = autoOn ? "auto ■" : "auto ▶"; }
-    clearTimeout(autoTimer);
-    if (autoOn) armAuto();
-  }
-  function armAuto() {
-    clearTimeout(autoTimer);
-    if (!open || !autoOn) return;
-    autoTimer = setTimeout(function () {
-      show(idx + 1 >= slides.length ? 0 : idx + 1);   // kiosk: loop the valley
-    }, AUTO_MS);
-  }
-  function manual() {   // any human input parks the kiosk
-    if (autoOn) toggleAuto();
-    clearTimeout(autoTimer);
-  }
-  function tickClock() {
-    var c = $("#present-clock");
-    if (!c) return;
-    var sec = Math.floor((Date.now() - clockT0) / 1000);
-    c.textContent = Math.floor(sec / 60) + ":" + ("0" + (sec % 60)).slice(-2);
-  }
-
-  /* ---------- the paper crane (js/origami.js) ---------- */
-  var craneDue = false;   // armed by enter(), spent on the first show(0)
-  function origami() { return window.PORTFOLIO_ORIGAMI; }
-  /* any human input mid-flight snaps the letter to its finished state; the
-     input itself is then swallowed, so the FIRST key skips and the second walks */
-  function craneSkip() {
-    var og = origami();
-    return !!(og && og.skip());
-  }
-
-  /* ---------- show / enter / exit ---------- */
-  function show(i) {
-    if (origami()) origami().stop();
-    idx = Math.max(0, Math.min(slides.length - 1, i));
-    var sl = slides[idx];
-    var stage = $("#present-stage");
-    stage.classList.toggle("centered", !!sl.center);   // divider slides center; content slides top
-    stage.innerHTML = "";
-    var node = sl.build();
-    stage.appendChild(node);
-    if (node._after) node._after();
-    stage.scrollTop = 0;
-    syncHud();
-    if (origami()) {
-      if (idx === 0 && craneDue) {
-        craneDue = false;
-        origami().overture(stage);
-      } else if (idx === slides.length - 1) {
-        origami().finale(stage);
+  function restoreEntryFocus() {
+    var generation = ++focusGeneration, attempts = 0;
+    clearTimeout(focusTimer);
+    function visible(node) {
+      if (!node || !node.isConnected || !node.getClientRects().length || node.closest('[inert]')) return false;
+      var style = getComputedStyle(node);
+      return style.visibility !== 'hidden' && style.display !== 'none';
+    }
+    function attempt() {
+      if (open || generation !== focusGeneration) return;
+      var fallback = window.innerWidth <= 1200 ? $('#nav-toggle') : $('#btn-present');
+      var preferred = returnFocus && returnFocus.isConnected ? returnFocus : fallback;
+      var active = document.activeElement;
+      if (active && active !== document.body && active !== document.documentElement &&
+          !$('#present').contains(active) && active !== preferred) {
+        // Respect a visitor's deliberate focus move while the header settles.
+        focusTimer = null; return;
       }
+      if (visible(preferred)) {
+        preferred.focus({ preventScroll: true });
+        if (document.activeElement === preferred) { focusTimer = null; return; }
+      }
+      // Header visibility can settle after presenting is removed. Retry briefly,
+      // with a generation guard so an old exit cannot steal focus on re-entry.
+      if (++attempts < 30) { focusTimer = setTimeout(attempt, 16); return; }
+      if (visible(fallback)) fallback.focus({ preventScroll: true });
+      focusTimer = null;
     }
-    // the sky follows the deck: dawn -> night across the slides
-    // (dark theme = the visitor chose night: the deck stays under the stars)
-    var darkTheme = document.documentElement.getAttribute("data-theme") === "dark";
-    holdTime(darkTheme ? 1
-      : (sl.t != null ? sl.t : (idx === slides.length - 1 ? 1 : idx / Math.max(1, slides.length - 1) * 0.96)));
-    var cloud = $("#present .present-cloud");
-    if (cloud && !reduced) {
-      cloud.classList.remove("go");
-      void cloud.offsetWidth;
-      cloud.classList.add("go");
-    }
-    armAuto();
+    attempt();
   }
-
-  function enter() {
-    if (open) return;
-    returnFocus = document.activeElement;
-    if (!returnFocus || returnFocus === document.body || !returnFocus.getClientRects().length) {
-      returnFocus = window.innerWidth <= 1200 ? $('#nav-toggle') : $('#btn-present');
-    }
+  function enter(path) {
+    if (open || !$('#present') || !window.PORTFOLIO_APP) return;
+    if (fullDeck() && fullDeck().state()) return; // the full tour is already showing
+    clearTimeout(focusTimer); focusTimer = null; focusGeneration++;
     App = window.PORTFOLIO_APP;
+    returnFocus = document.activeElement;
+    if (!returnFocus || returnFocus === document.body || !returnFocus.getClientRects().length) returnFocus = window.innerWidth <= 1200 ? $('#nav-toggle') : $('#btn-present');
     if (window.PORTFOLIO_EDITOR && window.PORTFOLIO_EDITOR.isEditing()) window.PORTFOLIO_EDITOR.exit();
     if (window.PORTFOLIO_TOUR && window.PORTFOLIO_TOUR.end) window.PORTFOLIO_TOUR.end();
-    open = true;
-    buildDeck();
-    var box = $("#present");
-    if (!box.querySelector(".present-scrim")) {
-      var scrim = el("div", "present-scrim");
-      scrim.setAttribute("aria-hidden", "true");
-      box.insertBefore(scrim, box.firstChild);
-      var cloud = el("div", "present-cloud");
-      cloud.setAttribute("aria-hidden", "true");
-      box.insertBefore(cloud, scrim.nextSibling);
-    }
-    buildHud();
-    box.hidden = false;
-    document.body.classList.add("presenting");   // page chrome steps aside; the valley stays
-    document.body.style.overflow = "hidden";
-    autoOn = false;
-    clockT0 = Date.now();
-    tickClock();
-    clockIv = setInterval(tickClock, 1000);
-    craneDue = true;      // the overture belongs to entering the deck, not to
-    show(0);              // every later walk back to slide 1
-    var firstControl = box.querySelector('button');
-    if (firstControl) firstControl.focus({ preventScroll:true });
-    if (document.documentElement.requestFullscreen) {
-      document.documentElement.requestFullscreen().catch(function () {});
-    }
-  }
-  function exit() {
-    if (!open) return;
-    open = false;
-    manual();
-    if (origami()) origami().stop();
-    clearInterval(clockIv);
-    $("#present").hidden = true;
-    document.body.classList.remove("presenting");
-    document.body.style.overflow = "";
-    releaseTime();   // the sky goes back to the scroll
-    if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(function () {});
-    if (returnFocus && returnFocus.isConnected && returnFocus.getClientRects().length) returnFocus.focus({ preventScroll:true });
-  }
-
-  /* ---------- input ---------- */
-  function wireSwipe() {
-    var stage = $("#present-stage"), x0 = null;
-    stage.addEventListener("touchstart", function (ev) {
-      x0 = ev.touches[0].clientX;
-    }, { passive: true });
-    stage.addEventListener("touchend", function (ev) {
-      if (x0 == null) return;
-      var dx = ev.changedTouches[0].clientX - x0;
-      x0 = null;
-      if (Math.abs(dx) < 60) return;
-      if (craneSkip()) return;
-      manual();
-      show(dx < 0 ? idx + 1 : idx - 1);
-    }, { passive: true });
-    stage.addEventListener("click", function () { craneSkip(); });
-  }
-
-  document.addEventListener(window.PORTFOLIO_APP && window.PORTFOLIO_APP.readyEvent || "DOMContentLoaded", function () {
-    App = window.PORTFOLIO_APP;
-    $("#btn-present").addEventListener("click", enter);
-    wireSwipe();
-    document.addEventListener("keydown", function (ev) {
-      var tag = (document.activeElement || {}).tagName;
-      var typing = tag === "INPUT" || tag === "TEXTAREA" || (document.activeElement && document.activeElement.isContentEditable);
-      if (!open) {
-        if ((ev.key === "p" || ev.key === "P") && !typing && !ev.ctrlKey && !ev.metaKey) enter();
-        return;
-      }
-      if (ev.key === "Escape") { exit(); return; }
-      if (typing) return;
-      if (ev.key === "ArrowRight" || ev.key === "PageDown" || ev.key === " ") {
-        ev.preventDefault();
-        if (craneSkip()) return;
-        manual(); show(idx + 1);
-      } else if (ev.key === "ArrowLeft" || ev.key === "PageUp") {
-        ev.preventDefault();
-        if (craneSkip()) return;
-        manual(); show(idx - 1);
-      } else if (ev.key === "Home") {
-        manual(); show(0);
-      } else if (/^[1-9]$/.test(ev.key)) {
-        var st = stations[+ev.key - 1];
-        if (st) { manual(); show(st.idx); }
-      }
+    if (window.PORTFOLIO_ORIGAMI && window.PORTFOLIO_ORIGAMI.stop) window.PORTFOLIO_ORIGAMI.stop();
+    oldOverflow = document.body.style.overflow; oldScroll = [window.scrollX, window.scrollY];
+    open = true; idx = 0; playing = false; started = false; complete = false; elapsed = 0; clearTimers();
+    var box = $('#present');
+    box.querySelectorAll('.present-scrim,.present-cloud').forEach(function (node) { node.remove(); });
+    box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true');
+    $('#present-stage').setAttribute('role', 'region'); $('#present-stage').setAttribute('aria-labelledby', 'present-slide-title');
+    // Evidence is fetched only after the visitor opens the deck, never at startup.
+    ['assets/selected/presentation-do-demo-v1.webp', 'assets/fyp/01-blender-castle.jpg', 'assets/fyp/16-vr360.jpg'].forEach(function (source) {
+      var preview = new Image(); preview.src = source;
     });
-  });
-
+    box.hidden = false; document.body.classList.add('presenting'); document.body.style.overflow = 'hidden'; setPageInert(true);
+    if (path === 'quick') startQuick();
+    else if (path === 'full') startFull();
+    else renderChooser();
+  }
+  function exit(options) {
+    if (!open) return;
+    pause(); open = false; mode = null; clearTimers(); $('#present').hidden = true;
+    document.body.classList.remove('presenting'); document.body.style.overflow = oldOverflow; setPageInert(false);
+    window.scrollTo({ left: oldScroll[0], top: oldScroll[1], behavior: 'instant' });
+    if (options && options.restoreFocus === false) {
+      clearTimeout(focusTimer); focusTimer = null; focusGeneration++;
+    } else restoreEntryFocus();
+  }
+  function editable(node) { return !!node && (node.matches('input,textarea,select') || node.isContentEditable); }
+  function keydown(event) {
+    if (!open) {
+      if (fullDeck() && fullDeck().state()) return; // the full tour handles its own keys
+      if ((event.key === 'p' || event.key === 'P') && !editable(event.target) && !event.ctrlKey && !event.metaKey && !event.altKey) { event.preventDefault(); enter(); }
+      return;
+    }
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); exit(); return; }
+    if (event.key === 'Tab') {
+      var focusables = Array.prototype.filter.call($('#present').querySelectorAll('button:not([disabled]),a[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex="0"]'), function (node) { return !node.hidden && node.getClientRects().length; });
+      if (!focusables.length) return;
+      var first = focusables[0], last = focusables[focusables.length - 1];
+      if (event.shiftKey && (document.activeElement === first || !$('#present').contains(document.activeElement))) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && (document.activeElement === last || !$('#present').contains(document.activeElement))) { event.preventDefault(); first.focus(); }
+      return;
+    }
+    if (editable(event.target) || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (mode === 'choose') {
+      if (event.key === '1' || event.key === '2') { event.preventDefault(); event.stopPropagation(); choosePath(event.key === '1' ? 'quick' : 'full'); }
+      return;
+    }
+    // Focused controls retain native Space activation (including Play/Pause).
+    if (event.key === ' ' && event.target.closest('button,a[href],summary,[role="button"]')) return;
+    if ([' ', 'ArrowRight', 'PageDown', 'ArrowLeft', 'PageUp', 'Home', 'End'].indexOf(event.key) !== -1 || /^[1-5]$/.test(event.key)) event.stopPropagation();
+    if (event.key === ' ') { event.preventDefault(); togglePlayback(); }
+    else if (event.key === 'ArrowRight' || event.key === 'PageDown') { event.preventDefault(); show(idx + 1); }
+    else if (event.key === 'ArrowLeft' || event.key === 'PageUp') { event.preventDefault(); show(idx - 1); }
+    else if (event.key === 'Home') { event.preventDefault(); show(0); }
+    else if (event.key === 'End') { event.preventDefault(); show(4); }
+    else if (/^[1-5]$/.test(event.key)) { event.preventDefault(); show(Number(event.key) - 1); }
+  }
+  function boot() {
+    if (wired || !$('#present') || !$('#btn-present')) return;
+    wired = true; $('#btn-present').addEventListener('click', enter); document.addEventListener('keydown', keydown, true);
+    document.addEventListener('visibilitychange', function () { if (open && document.hidden) pause(); });
+    var stage = $('#present-stage');
+    stage.addEventListener('touchstart', function (event) {
+      if (!open || event.touches.length !== 1 || event.target.closest('button,a,input,select,textarea')) { touchStart = null; return; }
+      touchStart = [event.touches[0].clientX, event.touches[0].clientY];
+    }, { passive: true });
+    stage.addEventListener('touchend', function (event) {
+      if (!open || !touchStart || !event.changedTouches.length) return;
+      var dx = event.changedTouches[0].clientX - touchStart[0], dy = event.changedTouches[0].clientY - touchStart[1]; touchStart = null;
+      if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) show(idx + (dx < 0 ? 1 : -1));
+    }, { passive: true });
+    stage.addEventListener('touchcancel', function () { touchStart = null; }, { passive: true });
+  }
+  document.addEventListener(window.PORTFOLIO_APP && window.PORTFOLIO_APP.readyEvent || 'DOMContentLoaded', boot);
+  if (window.PORTFOLIO_APP && window.PORTFOLIO_APP.ready) boot();
   window.PORTFOLIO_PRESENT = {
     enter: enter, exit: exit, show: show,
     state: function () {
-      return open ? { idx: idx, slides: slides.length, stations: stations.length, auto: autoOn } : null;
+      if (open && mode === 'choose') return { chooser: true };
+      return open ? { idx: idx, slides: 5, stations: 5, auto: playing, durations: DURATIONS.slice(), totalMs: TOTAL, elapsedMs: currentElapsed(), complete: complete } : null;
     }
   };
 })();
