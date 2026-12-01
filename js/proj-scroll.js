@@ -20,6 +20,10 @@
     return n;
   }
 
+  /* Owner-approved exceptions to CR-016: explainers that play in their own
+     scroll. The FIFO crates show costing rather than being a game. */
+  var SCROLL_EXPLAINERS = { "fifo-costing": true };
+
   function defaultHost() {
     return document.querySelector(".pj-overlay");
   }
@@ -296,12 +300,19 @@
     }
     if (n === 2 && count && project && project.id === "do-pipeline") count.appendChild(el("span", "pjs-scroll-hint", " \u00b7 scroll to explore"));
 
-    // Mount evidence once on first arrival at page 2, never a mini-game.
+    // Mount evidence once on first arrival at page 2, never a mini-game -
+    // except the explainers named in SCROLL_EXPLAINERS, which the owner
+    // approved as exceptions to CR-016 (2026-12-01). They mount through the
+    // same exhibit path as Selected Work, so phones still get the
+    // desktop-only note rather than a cramped demo.
     // A video nobody pages through should never be built.
     if (n === 2 && !page2Mounted && project) {
       page2Mounted = true;
       var ex = scrollEl.querySelector(".feature-exhibit");
-      if (ex && window.PORTFOLIO_EXHIBITS) window.PORTFOLIO_EXHIBITS.renderDetails(ex, project);
+      if (ex && window.PORTFOLIO_EXHIBITS) {
+        if (SCROLL_EXPLAINERS[project.id]) window.PORTFOLIO_EXHIBITS.render(ex, project);
+        else window.PORTFOLIO_EXHIBITS.renderDetails(ex, project);
+      }
       // No evidence leaves the container empty; narrative and links still work.
       // an empty right column would squeeze the write-up to half width for
       // nothing, so those fall back to one column.

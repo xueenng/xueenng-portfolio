@@ -1642,6 +1642,332 @@
   }
 
   /* ============================================================
+     FIFO INVENTORY COSTING - batches as crates.
+     Every receipt lands as a crate that keeps its own unit cost.
+     A sale empties the OLDEST crate first, and the ledger prices
+     each slice by the crate it came from - or, in the other cost
+     mode, at the average of what is on the shelf. Selling more
+     than is on hand takes the balance negative; it is flagged
+     until a receipt brings it back, with the same remarks the
+     stock-ledger audit report uses. Numbers are illustrative.
+     The book is DOM-free so its arithmetic can be checked alone.
+     ============================================================ */
+  function fifoBook() {
+    var batches = [], deficit = 0, rows = [], nextBatch = 101, nextSale = 1;
+    var cogs = { fifo: 0, avg: 0 };
+    function onHand() { return batches.reduce(function (s, b) { return s + b.qty; }, 0); }
+    function shelfCost() { return batches.reduce(function (s, b) { return s + b.qty * b.cost; }, 0); }
+    function balance() { return onHand() - deficit; }
+    return {
+      batches: function () { return batches; },
+      rows: function () { return rows; },
+      cogs: function () { return cogs; },
+      deficit: function () { return deficit; },
+      balance: balance,
+      receive: function (qty, cost) {
+        var id = "B-" + (nextBatch++), wasShort = deficit > 0, covered = Math.min(deficit, qty);
+        deficit -= covered;
+        var b = { id: id, qty: qty - covered, start: qty, cost: cost, covered: covered };
+        if (b.qty > 0) batches.push(b);
+        var remark = wasShort ? (deficit === 0 ? "RECOVERED" : "STILL NEGATIVE") : "";
+        rows.push({ doc: "Receipt " + id, inQty: qty, outQty: 0, cost: cost, balance: balance(), remark: remark });
+        return b;
+      },
+      sell: function (qty) {
+        var avg = onHand() > 0 ? shelfCost() / onHand() : null, slices = [], rem = qty, wasShort = deficit > 0;
+        while (rem > 0 && batches.length) {
+          var b = batches[0], take = Math.min(b.qty, rem);
+          slices.push({ id: b.id, qty: take, cost: b.cost, emptied: take === b.qty });
+          b.qty -= take; rem -= take;
+          if (b.qty === 0) batches.shift();
+        }
+        if (rem > 0) { deficit += rem; slices.push({ id: null, qty: rem, cost: null }); }
+        var fifo = slices.reduce(function (s, x) { return s + (x.cost === null ? 0 : x.qty * x.cost); }, 0);
+        var costed = qty - rem, avgCost = avg === null ? 0 : costed * avg;
+        cogs.fifo += fifo; cogs.avg += avgCost;
+        var remark = rem > 0 ? (wasShort ? "STILL NEGATIVE" : "GOES NEGATIVE HERE") : (wasShort ? "STILL NEGATIVE" : "");
+        var sale = { doc: "Sale #" + (nextSale++), qty: qty, slices: slices, fifo: fifo, avg: avgCost, avgUnit: avg, short: rem };
+        rows.push({ doc: sale.doc, inQty: 0, outQty: qty, cost: null, fifo: fifo, balance: balance(), remark: remark });
+        return sale;
+      }
+    };
+  }
+
+  function demoFifoCosting(container) {
+    var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    var RM = function (v) { return "RM " + v.toFixed(2); };
+    var SCENARIOS = {
+      steady: { name: "Steady month", note: "three batches, prices creeping up", batches: [[30, 4.20], [30, 4.35], [30, 4.50]], sell: 40 },
+      rising: { name: "Prices rising", note: "each batch dearer than the last", batches: [[20, 3.80], [20, 4.40], [20, 5.10]], sell: 30 },
+      oversold: { name: "Oversold", note: "more ordered than is on the shelf", batches: [[15, 4.20], [10, 4.40]], sell: 40 }
+    };
+    var book, mode = "fifo", busy = false, scenario = "steady";
+
+    var ui = dotTabs(container, ["Overview", "Warehouse", "Ledger"]);
+    var panels = ui.panels, openTab = ui.open;
+
+    /* ----- card 1: what it is + how to play ----- */
+    var p0 = panels[0];
+    p0.appendChild(el("div", "do-sub", "the costing, end to end"));
+    var pipe = el("div", "pipe");
+    ["purchases land as batches", "each batch keeps its unit cost", "sales take the oldest first", "cost traced per batch", "SSRS only displays it"].forEach(function (s, i, arr) {
+      pipe.appendChild(el("span", "pipe-stage done", s));
+      if (i < arr.length - 1) pipe.appendChild(el("span", "pipe-arrow", ">"));
+    });
+    p0.appendChild(pipe);
+    p0.appendChild(el("div", "do-sub", "how to play"));
+    var guide = el("ol", "do-guide");
+    [
+      "Warehouse - pick a month; each crate is one purchase batch with its own unit cost",
+      "Sell - the oldest crate empties first, and the receipt shows which batches paid for the sale",
+      "switch Cost mode - the same sale priced at the shelf's average instead of batch by batch",
+      "Oversold - sell more than is on hand and watch the balance go negative until stock arrives",
+      "Ledger - every movement as the stock ledger records it, remarks and all"
+    ].forEach(function (t) { guide.appendChild(el("li", null, t)); });
+    p0.appendChild(guide);
+    p0.appendChild(el("p", "do-guide-hint", "illustrative numbers - the real procedures run on the company's own stock"));
+    var go = runBtn("open the warehouse");
+    go.addEventListener("click", function () { openTab(1); });
+    p0.appendChild(go);
+
+    /* ----- card 2: the shelf ----- */
+    var p1 = panels[1];
+    p1.appendChild(el("div", "do-sub", "pick a month"));
+    var tiles = el("div", "fx-tiles"), tileEls = {};
+    Object.keys(SCENARIOS).forEach(function (k) {
+      var d = el("button", "fx-tile ff-tile" + (k === scenario ? " sel" : ""));
+      d.type = "button";
+      d.appendChild(el("b", null, SCENARIOS[k].name));
+      d.appendChild(el("span", null, SCENARIOS[k].note));
+      d.addEventListener("click", function () { if (!busy) load(k); });
+      tiles.appendChild(d); tileEls[k] = d;
+    });
+    p1.appendChild(tiles);
+
+    var shelfHead = el("div", "ff-shelf-head");
+    shelfHead.appendChild(el("span", null, "oldest"));
+    shelfHead.appendChild(el("span", "ff-arrow", ""));
+    shelfHead.appendChild(el("span", null, "newest"));
+    p1.appendChild(shelfHead);
+    var shelf = el("div", "ff-shelf");
+    shelf.setAttribute("aria-live", "polite");
+    p1.appendChild(shelf);
+    var stock = el("div", "ff-stock");
+    p1.appendChild(stock);
+
+    var bar = el("div", "demo-toolbar ff-bar");
+    var sellLab = el("label", null, "sell ");
+    var sellIn = document.createElement("input");
+    sellIn.type = "number"; sellIn.min = "1"; sellIn.max = "120"; sellIn.step = "1"; sellIn.className = "ff-num";
+    sellIn.setAttribute("aria-label", "units to sell");
+    sellLab.appendChild(sellIn); sellLab.appendChild(document.createTextNode(" units"));
+    var sellBtn = runBtn("Sell");
+    var recvLab = el("label", null, "receive ");
+    var recvIn = document.createElement("input");
+    recvIn.type = "number"; recvIn.min = "5"; recvIn.max = "60"; recvIn.step = "5"; recvIn.value = "25"; recvIn.className = "ff-num";
+    recvIn.setAttribute("aria-label", "units to receive");
+    var costIn = document.createElement("input");
+    costIn.type = "number"; costIn.min = "0.5"; costIn.max = "20"; costIn.step = "0.05"; costIn.className = "ff-num ff-cost";
+    costIn.setAttribute("aria-label", "unit cost in RM");
+    recvLab.appendChild(recvIn); recvLab.appendChild(document.createTextNode(" @ RM ")); recvLab.appendChild(costIn);
+    var recvBtn = runBtn("Receive");
+    bar.appendChild(sellLab); bar.appendChild(sellBtn); bar.appendChild(recvLab); bar.appendChild(recvBtn);
+    p1.appendChild(bar);
+
+    var modeRow = el("div", "demo-toolbar ff-mode");
+    modeRow.appendChild(el("span", "ff-mode-lab", "cost mode"));
+    var modeBtns = {};
+    [["fifo", "REAL - batch by batch (FIFO)"], ["avg", "AVERAGE - the shelf's average"]].forEach(function (m) {
+      var b = el("button", "ff-seg" + (m[0] === mode ? " on" : ""), m[1]);
+      b.type = "button"; b.setAttribute("aria-pressed", String(m[0] === mode));
+      b.addEventListener("click", function () { mode = m[0]; Object.keys(modeBtns).forEach(function (k) {
+        modeBtns[k].classList.toggle("on", k === mode); modeBtns[k].setAttribute("aria-pressed", String(k === mode)); });
+        drawReceipt(lastSale); drawTotals(); });
+      modeRow.appendChild(b); modeBtns[m[0]] = b;
+    });
+    p1.appendChild(modeRow);
+
+    p1.appendChild(el("div", "do-sub", "the last sale's receipt"));
+    var receipt = el("div", "ff-receipt");
+    p1.appendChild(receipt);
+    var totals = el("div", "ff-totals");
+    p1.appendChild(totals);
+    var lastSale = null;
+
+    /* ----- card 3: the stock ledger ----- */
+    var p2 = panels[2];
+    p2.appendChild(el("div", "do-sub", "stock ledger - what the procedures produce"));
+    var tableWrap = el("div", "ff-table-wrap");
+    var table = el("table", "ff-table");
+    var thead = el("thead"), hr = el("tr");
+    ["Doc", "In", "Out", "Unit cost", "Cost of sale", "Balance", "Remark"].forEach(function (h) { hr.appendChild(el("th", null, h)); });
+    thead.appendChild(hr); table.appendChild(thead);
+    var tbody = el("tbody"); table.appendChild(tbody);
+    tableWrap.appendChild(table); p2.appendChild(tableWrap);
+    var verdict = el("p", "ff-verdict");
+    p2.appendChild(verdict);
+    p2.appendChild(el("p", "do-guide-hint", "all of this is worked out in SQL - the report only draws it"));
+
+    /* ----- drawing ----- */
+    function crateEl(b) {
+      var c = el("div", "ff-crate");
+      c.dataset.id = b.id;
+      var fill = el("div", "ff-fill");
+      c.appendChild(fill);
+      c.appendChild(el("span", "ff-tag", b.id));
+      c.appendChild(el("span", "ff-qty", String(b.qty)));
+      c.appendChild(el("span", "ff-unit", RM(b.cost) + " / unit"));
+      c._fill = fill; c._qty = c.querySelector(".ff-qty");
+      setFill(c, b.qty, b.start);
+      return c;
+    }
+    function setFill(c, qty, start) {
+      c._fill.style.height = Math.max(0, Math.round(84 * qty / start)) + "%";
+      c._qty.textContent = String(qty);
+      c.setAttribute("aria-label", c.dataset.id + ": " + qty + " units");
+    }
+    function shortEl() {
+      var c = el("div", "ff-crate ff-short");
+      c.appendChild(el("span", "ff-tag", "short"));
+      c.appendChild(el("span", "ff-qty", "-" + book.deficit()));
+      c.appendChild(el("span", "ff-unit", "no batch to cost it"));
+      c.appendChild(el("span", "ff-stamp", "PLS CHECK"));
+      return c;
+    }
+    function drawShelf() {
+      shelf.innerHTML = "";
+      if (book.deficit() > 0) shelf.appendChild(shortEl());
+      book.batches().forEach(function (b) { shelf.appendChild(crateEl(b)); });
+      if (!shelf.children.length) shelf.appendChild(el("div", "ff-empty", "empty shelf - receive a batch"));
+      stock.textContent = "balance " + book.balance() + " units" +
+        (book.batches().length ? " - shelf worth " + RM(book.batches().reduce(function (s, b) { return s + b.qty * b.cost; }, 0)) : "");
+      stock.classList.toggle("neg", book.balance() < 0);
+    }
+    function drawReceipt(sale) {
+      receipt.innerHTML = "";
+      if (!sale) { receipt.appendChild(el("div", "ff-line ff-dim", "no sale yet - press Sell")); return; }
+      receipt.appendChild(el("div", "ff-line ff-head", sale.doc + " - " + sale.qty + " units"));
+      if (mode === "fifo") {
+        sale.slices.forEach(function (x) {
+          var line = el("div", "ff-line" + (x.cost === null ? " bad" : ""));
+          line.textContent = x.cost === null
+            ? x.qty + " units with no batch left - the balance goes negative"
+            : x.qty + " x " + RM(x.cost) + " from " + x.id + " = " + RM(x.qty * x.cost) + (x.emptied ? "  (crate emptied)" : "");
+          receipt.appendChild(line);
+        });
+        receipt.appendChild(el("div", "ff-line ff-sum", "cost of this sale  " + RM(sale.fifo)));
+      } else {
+        var costed = sale.qty - sale.short;
+        receipt.appendChild(el("div", "ff-line", sale.avgUnit === null ? "nothing on the shelf to average"
+          : costed + " x " + RM(sale.avgUnit) + " (the shelf's average before the sale) = " + RM(sale.avg)));
+        if (sale.short) receipt.appendChild(el("div", "ff-line bad", sale.short + " units with no stock - the balance goes negative"));
+        receipt.appendChild(el("div", "ff-line ff-sum", "cost of this sale  " + RM(sale.avg)));
+      }
+      var diff = sale.fifo - sale.avg;
+      if (Math.abs(diff) >= 0.005) receipt.appendChild(el("div", "ff-line ff-dim",
+        (mode === "fifo" ? "average mode would book " + RM(sale.avg) : "batch by batch it would be " + RM(sale.fifo)) +
+        " - a " + RM(Math.abs(diff)) + " difference"));
+    }
+    function drawTotals() {
+      var c = book.cogs();
+      totals.textContent = "cost of goods sold so far: " + RM(mode === "fifo" ? c.fifo : c.avg) +
+        " (" + (mode === "fifo" ? "REAL" : "AVERAGE") + ")";
+    }
+    var TAGS = { "GOES NEGATIVE HERE": "y", "STILL NEGATIVE": "o", "RECOVERED": "g" };
+    function drawLedger() {
+      tbody.innerHTML = "";
+      book.rows().forEach(function (r) {
+        var tr = el("tr", TAGS[r.remark] ? "ff-r-" + TAGS[r.remark] : "");
+        [r.doc, r.inQty || "", r.outQty || "", r.cost === null ? "" : RM(r.cost), r.fifo === undefined ? "" : RM(r.fifo), String(r.balance), r.remark]
+          .forEach(function (v) { tr.appendChild(el("td", null, String(v))); });
+        tbody.appendChild(tr);
+      });
+      if (book.deficit() > 0) {
+        verdict.className = "ff-verdict bad";
+        verdict.textContent = "PLS CHECK - the balance ends " + book.balance() + " and has not recovered.";
+      } else if (book.rows().some(function (r) { return r.remark === "RECOVERED"; })) {
+        verdict.className = "ff-verdict ok"; verdict.textContent = "Went negative, then recovered once stock arrived.";
+      } else { verdict.className = "ff-verdict"; verdict.textContent = "No negative balance this month."; }
+    }
+    function drawAll() { drawShelf(); drawReceipt(lastSale); drawTotals(); drawLedger(); }
+
+    function suggestCost() {
+      var bs = book.batches(), lastCost = bs.length ? bs[bs.length - 1].cost : 4.2;
+      costIn.value = (Math.round((lastCost + 0.15) * 20) / 20).toFixed(2);
+    }
+    function load(k) {
+      scenario = k;
+      Object.keys(tileEls).forEach(function (x) { tileEls[x].classList.toggle("sel", x === k); });
+      book = fifoBook();
+      SCENARIOS[k].batches.forEach(function (b) { book.receive(b[0], b[1]); });
+      lastSale = null;
+      sellIn.value = String(SCENARIOS[k].sell);
+      suggestCost();
+      drawAll();
+    }
+
+    /* ----- motion: a sale drains the oldest crate first ----- */
+    function wait(ms) { return new Promise(function (r) { setTimeout(r, reduce ? 0 : ms); }); }
+    function token(from, to) {
+      if (reduce) return;
+      var host = container.getBoundingClientRect(), a = from.getBoundingClientRect(), b = to.getBoundingClientRect();
+      var t = el("span", "ff-token");
+      t.style.left = (a.left - host.left + a.width / 2 - 7) + "px";
+      t.style.top = (a.top - host.top + a.height / 2 - 7) + "px";
+      container.appendChild(t);
+      requestAnimationFrame(function () {
+        t.style.transform = "translate(" + (b.left - a.left + (b.width / 2 - a.width / 2) * .3) + "px," + (b.top - a.top + 8) + "px) scale(.6)";
+        t.style.opacity = "0";
+      });
+      setTimeout(function () { t.remove(); }, 700);
+    }
+    function sell() {
+      var n = Math.max(1, Math.min(120, parseInt(sellIn.value, 10) || 0));
+      if (busy) return;
+      busy = true; sellBtn.disabled = recvBtn.disabled = true;
+      var before = book.batches().map(function (b) { return { id: b.id, qty: b.qty, start: b.start }; });
+      var sale = book.sell(n);
+      var chain = Promise.resolve();
+      sale.slices.forEach(function (x) {
+        chain = chain.then(function () {
+          var crate = x.id && shelf.querySelector('.ff-crate[data-id="' + x.id + '"]');
+          if (!crate) return wait(250);
+          var b = before.filter(function (q) { return q.id === x.id; })[0];
+          crate.classList.add("take");
+          for (var i = 0; i < Math.min(6, Math.ceil(x.qty / 5)); i++) setTimeout(token, i * 70, crate, receipt);
+          b.qty -= x.qty;
+          setFill(crate, b.qty, b.start);
+          return wait(560).then(function () {
+            crate.classList.remove("take");
+            if (b.qty === 0) { crate.classList.add("gone"); return wait(380); }
+          });
+        });
+      });
+      chain.then(function () {
+        lastSale = sale;
+        drawAll();
+        ui.badge(2);
+        busy = false; sellBtn.disabled = recvBtn.disabled = false;
+      });
+    }
+    function receive() {
+      if (busy) return;
+      var q = Math.max(5, Math.min(60, parseInt(recvIn.value, 10) || 0));
+      var c = Math.max(.5, Math.min(20, parseFloat(costIn.value) || 0));
+      book.receive(q, Math.round(c * 100) / 100);
+      drawShelf();
+      var last = shelf.lastElementChild;
+      if (last && !reduce && last.classList.contains("ff-crate")) last.classList.add("new");
+      suggestCost(); drawLedger(); ui.badge(2);
+    }
+    sellBtn.addEventListener("click", sell);
+    recvBtn.addEventListener("click", receive);
+
+    load(scenario);
+    openTab(0);
+  }
+
+  /* ============================================================
      registry + mounting
      ============================================================ */
   var REGISTRY = {
@@ -1649,6 +1975,7 @@
     "kellie-escape": demoKellie,
     "kellie-vr360": demoKellieVR,
     "do-pipeline": mountDoWorkbench,
+    "fifo-costing": demoFifoCosting,
     "forex-sync": demoForexSync,
     "notify-hub": demoNotifyHub,
     "ssrs-monitor": demoSsrsMonitor,

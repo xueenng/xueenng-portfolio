@@ -272,6 +272,36 @@ window.PORTFOLIO_CONTENT = {
       "links": []
     },
     {
+      "id": "fifo-costing",
+      "overview": {
+        "problem": "Finance needed the cost of every sale traced to the stock batches it actually used, including stock that ran negative.",
+        "contribution": "I built the FIFO costing in SQL Server: batch-level cost layers, oldest-first consumption, a real-or-average cost mode and negative-balance flags.",
+        "outcome": "Reports trace each sale's cost to the batches it consumed, and flag stock that went negative and whether it recovered."
+      },
+      "title": "FIFO Inventory Costing",
+      "subtitle": "Every sale costed from the stock batches it really used - oldest first",
+      "period": "2026 - live in production",
+      "year": "2026",
+      "status": "LIVE",
+      "category": "work",
+      "featured": false,
+      "problem": "Inventory cost had to follow stock batch by batch: which purchases each sale used up, at what price - and what happened when stock was sold before the system held enough of it.",
+      "action": "Built the costing in SQL Server stored procedures and views. Each receipt becomes a batch layer with its own unit cost, sales consume the oldest batches first, and cost of goods sold is traced per batch and per transaction. Added a REAL / AVERAGE cost mode, kept unit costs consistent across location filters, and flagged where balances go negative and whether they recover. All logic lives in SQL; the SSRS reports only display it.",
+      "outcome": "Cost of goods sold can be traced to the batches behind it in either cost mode, with negative stock flagged for follow-up instead of hidden.",
+      "impact": "Makes each sale's cost traceable to the stock batches it consumed.",
+      "stack": [
+        "MSSQL",
+        "Stored procedures & views",
+        "Batch-level FIFO",
+        "SSRS"
+      ],
+      "exhibit": {
+        "type": "demo",
+        "demo": "fifo-costing"
+      },
+      "links": []
+    },
+    {
       "id": "forex-sync",
       "overview": {
         "problem": "Finance needed official exchange rates entered into the ERP each month.",

@@ -8,7 +8,7 @@ window.PROJECTS_ART = {
   "paper": { w: 1400, h: 788 },
   "vine": { w: 25, h: 220 },
   "glyphs": ["click", "zoom"],
-  "thumbs": ["vr-escape-room", "do-pipeline", "forex-sync", "notify-hub", "ssrs-monitor", "ops-portal", "work-record", "student-routine-organizer", "mindharmony", "ai-waste-sorting", "ar-fire-extinguisher", "vr-fire-extinguisher", "math-adventure", "stock-management", "fruit-stall-inventory", "food-ordering", "library-student-management", "student-record-bst"],
-  "shots": ["vr-escape-room", "do-pipeline", "forex-sync", "notify-hub", "ssrs-monitor", "ops-portal", "work-record", "student-routine-organizer", "mindharmony", "ai-waste-sorting", "ar-fire-extinguisher", "vr-fire-extinguisher", "math-adventure", "stock-management", "fruit-stall-inventory", "food-ordering", "library-student-management", "student-record-bst"],
+  "thumbs": ["vr-escape-room", "do-pipeline", "forex-sync", "notify-hub", "ssrs-monitor", "ops-portal", "work-record", "student-routine-organizer", "mindharmony", "ai-waste-sorting", "ar-fire-extinguisher", "vr-fire-extinguisher", "math-adventure", "stock-management", "fruit-stall-inventory", "food-ordering", "library-student-management", "student-record-bst", "fifo-costing"],
+  "shots": ["vr-escape-room", "do-pipeline", "forex-sync", "notify-hub", "ssrs-monitor", "ops-portal", "work-record", "student-routine-organizer", "mindharmony", "ai-waste-sorting", "ar-fire-extinguisher", "vr-fire-extinguisher", "math-adventure", "stock-management", "fruit-stall-inventory", "food-ordering", "library-student-management", "student-record-bst", "fifo-costing"],
   "tools": ["ai", "ai_fallback_chains", "android", "ar", "blender", "claude", "cpp", "csharp", "flutter", "gemini", "html_css", "java", "javascript", "n8n", "openai", "php", "power_automate", "python", "rest_apis", "sharepoint", "sql_ssms", "ssrs", "teams", "unity", "vr"]
 };

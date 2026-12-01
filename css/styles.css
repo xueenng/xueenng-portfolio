@@ -982,6 +982,78 @@ a.proj-link:hover { border-color: var(--accent); color: var(--ink); }
 .fx-tile b { display: block; color: var(--ink); font-size: .8rem; margin-bottom: .15rem; }
 .fx-tile:hover { opacity: 1; }
 .fx-tile.sel { opacity: 1; border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent); }
+/* ---------- FIFO costing (fifo-costing demo): batches as crates ---------- */
+.ff-tile { text-align: left; font: inherit; cursor: pointer; }
+.ff-shelf-head { display: flex; align-items: center; gap: .5rem; font-family: var(--label); font-size: .68rem;
+  letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); margin-top: .9rem; }
+.ff-arrow { flex: 1; height: 2px; background: currentColor; position: relative; opacity: .55; }
+.ff-arrow::after { content: ""; position: absolute; right: -1px; top: -4px; border: 5px solid transparent; border-left: 7px solid currentColor; border-right: 0; }
+.ff-shelf { display: flex; gap: .7rem; align-items: flex-end; min-height: 128px; padding: .6rem .5rem .9rem;
+  overflow-x: auto; border-bottom: 8px solid #8a6434; border-radius: 4px 4px 2px 2px;
+  background: linear-gradient(to top, color-mix(in srgb, #8a6434 18%, transparent), transparent 40%); }
+.ff-crate { position: relative; flex: 0 0 auto; width: 104px; height: 104px; border-radius: 6px;
+  border: 2px solid #6e4b26; overflow: hidden; color: #2c1d0e;
+  background: repeating-linear-gradient(0deg, #c99a5e 0 15px, #b4844a 15px 17px);
+  box-shadow: inset 0 0 0 4px rgba(90, 60, 30, .28), 0 3px 6px rgba(60, 40, 20, .25);
+  transition: transform .25s ease, opacity .38s ease, width .38s ease, margin .38s ease, border-width .38s ease; }
+.ff-fill { position: absolute; left: 7px; right: 7px; bottom: 7px; border-radius: 3px;
+  background: repeating-linear-gradient(90deg, #f1e4c6 0 13px, #e3d1a9 13px 15px);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, .5); transition: height .5s ease; }
+.ff-tag { position: absolute; top: 5px; left: 6px; font-family: var(--label); font-size: .64rem; font-weight: 700;
+  background: rgba(255, 248, 230, .88); border-radius: 3px; padding: 0 .3rem; z-index: 1; }
+.ff-qty { position: absolute; inset: 0; display: grid; place-items: center; font-family: var(--label);
+  font-size: 1.45rem; font-weight: 700; z-index: 1; text-shadow: 0 1px 0 rgba(255, 250, 235, .7); }
+.ff-unit { position: absolute; left: 0; right: 0; bottom: 4px; text-align: center; font-family: var(--label);
+  font-size: .62rem; font-weight: 700; z-index: 1; }
+.ff-crate.take { transform: translateY(-6px) rotate(-1.5deg); box-shadow: 0 0 0 3px var(--accent), 0 8px 14px rgba(60, 40, 20, .3); }
+.ff-crate.gone { opacity: 0; width: 0; margin-right: -.7rem; border-width: 0; }
+.ff-crate.new { animation: ffDrop .45s cubic-bezier(.3, 1.4, .5, 1); }
+@keyframes ffDrop { from { transform: translateY(-40px); opacity: 0; } to { transform: none; opacity: 1; } }
+.ff-crate.ff-short { background: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--bad) 14%, transparent) 0 8px, transparent 8px 16px);
+  border: 2px dashed var(--bad); color: var(--bad); box-shadow: none; }
+.ff-short .ff-tag { background: var(--bad); color: #fff; }
+.ff-short .ff-qty { text-shadow: none; }
+.ff-stamp { position: absolute; top: 34%; left: 50%; transform: translate(-50%, -50%) rotate(-12deg); z-index: 2;
+  font-family: var(--label); font-weight: 800; font-size: .66rem; letter-spacing: .06em; padding: .08rem .3rem;
+  border: 2px solid var(--bad); border-radius: 4px; color: var(--bad); background: color-mix(in srgb, var(--paper) 85%, transparent); }
+.ff-empty { font-family: var(--label); font-size: .8rem; color: var(--ink-3); padding: 2.4rem .5rem; }
+.ff-stock { font-family: var(--label); font-size: .78rem; color: var(--ink-2); margin: .35rem 0 .2rem; }
+.ff-stock.neg { color: var(--bad); font-weight: 700; }
+.ff-bar, .ff-mode { margin-top: .5rem; }
+.ff-num { width: 4.4rem; font: inherit; padding: .25rem .35rem; border: 1.5px solid var(--line); border-radius: 6px;
+  background: var(--bg-raise); color: var(--ink); }
+.ff-cost { width: 4.8rem; }
+.ff-mode-lab { font-family: var(--label); font-size: .72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); }
+.ff-seg { font: inherit; font-size: .8rem; padding: .3rem .65rem; border: 1.5px solid var(--line); border-radius: 999px;
+  background: var(--bg-raise); color: var(--ink-2); cursor: pointer; }
+.ff-seg.on { border-color: var(--accent); color: var(--ink); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent); }
+.ff-receipt { border: 1.5px solid var(--line); border-radius: 8px; background: var(--bg-raise); padding: .55rem .75rem;
+  font-family: var(--mono); font-size: .8rem; color: var(--ink-2); max-width: 36rem; }
+.ff-line { padding: .12rem 0; }
+.ff-line.ff-head { font-family: var(--label); font-weight: 700; color: var(--ink); }
+.ff-line.ff-sum { border-top: 1px dashed var(--line); margin-top: .25rem; padding-top: .3rem; font-weight: 700; color: var(--ink); }
+.ff-line.ff-dim { color: var(--ink-3); }
+.ff-line.bad { color: var(--bad); }
+.ff-totals { font-family: var(--label); font-size: .8rem; color: var(--ink-2); margin-top: .45rem; }
+.ff-token { position: absolute; width: 14px; height: 14px; border-radius: 3px; z-index: 5; pointer-events: none;
+  background: #e8c98e; border: 1.5px solid #8a6434; transition: transform .6s cubic-bezier(.4, 0, .2, 1), opacity .6s ease; }
+.ff-table-wrap { overflow-x: auto; }
+.ff-table { border-collapse: collapse; width: 100%; font-size: .78rem; font-family: var(--label); color: var(--ink-2); }
+.ff-table th { text-align: left; font-size: .66rem; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3);
+  border-bottom: 1.5px solid var(--line); padding: .3rem .4rem; white-space: nowrap; }
+.ff-table td { padding: .28rem .4rem; border-bottom: 1px solid var(--line); white-space: nowrap; }
+/* the audit report's own colour tags */
+.ff-table tr.ff-r-y td { background: color-mix(in srgb, #e8c33a 26%, transparent); }
+.ff-table tr.ff-r-o td { background: color-mix(in srgb, #e08a2e 24%, transparent); }
+.ff-table tr.ff-r-g td { background: color-mix(in srgb, var(--good) 20%, transparent); }
+.ff-verdict { font-family: var(--label); font-size: .82rem; margin: .6rem 0 0; color: var(--ink-2); }
+.ff-verdict.bad { color: var(--bad); font-weight: 700; }
+.ff-verdict.ok { color: var(--good); font-weight: 700; }
+@media (prefers-reduced-motion: reduce) {
+  .ff-crate, .ff-fill, .ff-token { transition: none; }
+  .ff-crate.new { animation: none; }
+}
+@media (max-width: 600px) { .ff-crate { width: 88px; height: 92px; } .ff-qty { font-size: 1.2rem; } }
 
 /* ---------- folder-tab exhibits: tagged documents you flip between ----------
    The switcher is a physical metaphor (folder tags on paper documents), a
