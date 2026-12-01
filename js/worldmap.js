@@ -29,6 +29,9 @@
      at 886 its label lands squarely on the Exchange House's roof. It still
      stands beside the water, and on firmer ground than before - its footprint
      straddled the bank. Move it back down and that label collides again. */
+  /* Projects that have no painted building yet. */
+  var UNMAPPED = { "fifo-costing": true };
+
   var LAYOUT = {
     "vr-escape-room":             { x: 3068, y: 1055, kind: "castle",  label: "Kellie's Castle" },
     "do-pipeline":                { x: 1665, y: 830,  kind: "mill",    label: "Document Mill" },
@@ -64,6 +67,48 @@
      remain independent, they just no longer share a mechanism. */
   var FLIERS = [];
   var flyRaf = null, flyLast = 0;
+
+  /* The Document Mill's water wheel: the wheel painted on the building, turned
+     on its own perspective plane (strip built by build_mill_wheel in
+     tools/build-world-assets.py - one 45 deg spoke step, seamless). Speed is
+     the story: slow at rest, quicker while you point at the mill, fast while
+     its project scroll is open. A frame index is driven from a continuous
+     angle so the speed EASES - a CSS steps() loop jumps when its duration
+     changes. Rides the flight loop, so it stops with the map and never runs
+     under reduced motion (frame 0 is the original painting). */
+  var WHEEL = { node: null, angle: 0, vel: 0, shown: -1, hover: false, working: false };
+  var WHEEL_REV = { idle: 22, hover: 12, work: 3.2 };   // seconds per full turn
+
+  /* The Town Hall's and Schoolhouse's painted clocks keep the visitor's own
+     time. build_clocks (tools/build-world-assets.py) paints the frozen hands
+     out of each dial and ships the clean disc as a patch; live hands are drawn
+     on it here, in the building's source pixels. A clock needs no frame loop:
+     a 1s interval, started and stopped with the map. Reduced motion keeps the
+     right time but moves the hands once a minute instead of creeping. */
+  var clockTimer = null, clockHands = [], clockKey = null;
+
+  /* The Sorting Tree is the binary-search-tree project, and its painted
+     medallions already hang sorted: 3, 8, 13. build_tree_medallions lifts each
+     rope+disc off the painting (a fill plate goes behind, and a hole mask
+     erases the originals - an overlay cannot). At rest they sway out of step;
+     on hover 8 rises to the root, 3 and 13 drop to be its children, twine edges
+     draw, and a glint runs one search (13 > 8 go right / 3 < 8 go left,
+     alternating per visit). Rides the flight loop; under reduced motion there
+     is no sway or travel - the hover pose simply appears. */
+  var TREE = null;                       // bound nodes, once rendered
+  var TREE_S = { pose: 0, hover: false, t: 0, clock: 0, right: true };
+  var TREE_LIFT = 30, TREE_DROP = 24;    // source px
+  var TREE_SWAY = { "3": [2.4, 3.7, 0.0], "8": [1.6, 4.3, 1.9], "13": [2.4, 3.9, 3.1] };  // deg, s, phase
+
+  /* Small touches lifted off the paintings (build_lifts): hanging signs swing
+     (harder for a moment when you point at the building), the Town Hall
+     banners flutter, the Number Tent pennant waves and the Fire Station
+     weathervane turns - calm in clear weather, swinging in the site's rain.
+     The soot sprite at the Sorting Shed blinks; its eyelids are vector, at eye
+     centres measured on sorting-shed.webp. All ride the flight loop, so under
+     reduced motion everything rests exactly as painted. */
+  var LIFT = { parts: [], lids: [], nudge: {}, clock: 0, gust: 0, blinkAt: 2, blinkT: -1, dbl: false };
+  var SOOT = { slug: "sorting-shed", eyes: [[30, 110.3], [40, 110.3]], r: 3.8 };
 
   /* One sprite that the animator drives. The art is drawn from its top-left, so
      the inner shift puts the sprite's CENTRE on the origin - otherwise every
@@ -381,7 +426,165 @@
       drawFlier(FLIERS[i]);
     }
     stepTrain(dt);
+    stepWheel(dt);
+    stepTree(dt);
+    stepLifts(dt);
     flyRaf = requestAnimationFrame(flyStep);
+  }
+
+  function stepWheel(dt) {
+    if (!WHEEL.node) return;
+    var S = window.PORTFOLIO_PROJ_SCROLL;
+    if (WHEEL.working && !(S && S.isOpen())) WHEEL.working = false;
+    var rev = WHEEL.working ? WHEEL_REV.work : WHEEL.hover ? WHEEL_REV.hover : WHEEL_REV.idle;
+    // exponential ease toward the target speed, settling in about 1.6s
+    WHEEL.vel += (360 / rev - WHEEL.vel) * (1 - Math.exp(-dt * 1.9));
+    WHEEL.angle = (WHEEL.angle + WHEEL.vel * dt) % 45;
+    drawWheel();
+  }
+  function tickClocks() {
+    var t = new Date();
+    var mins = t.getHours() * 60 + t.getMinutes() + (reduced ? 0 : t.getSeconds() / 60);
+    var key = reduced ? Math.floor(mins) : Math.round(mins * 60);
+    if (key === clockKey) return;           // touch the DOM only when a hand moves
+    clockKey = key;
+    var h = "rotate(" + ((mins / 60 % 12) * 30).toFixed(2) + ")";
+    var m = "rotate(" + ((mins % 60) * 6).toFixed(2) + ")";
+    clockHands.forEach(function (c) { c[0].setAttribute("transform", h); c[1].setAttribute("transform", m); });
+  }
+  function startTree(svg) {
+    var g = svg.querySelector(".wm-tree");
+    TREE = null;
+    if (!g) return;
+    var parts = {};
+    [].forEach.call(g.querySelectorAll(".wm-tree-sway"), function (n) {
+      parts[n.getAttribute("data-v")] = { sway: n, move: n.querySelector(".wm-tree-move"),
+        ext: n.querySelector(".wm-tree-ext"), img: n.querySelector(".wm-tree-piece") };
+    });
+    TREE = { M: window.WORLD_ART.sprites["tree-medallions"], parts: parts, glint: g.querySelector(".wm-tree-glint"),
+             edges: g.querySelectorAll(".wm-tree-edge"), cores: g.querySelectorAll(".wm-tree-core") };
+    stepTree(0);
+  }
+  function startLifts(svg) {
+    var L = (window.WORLD_ART && window.WORLD_ART.sprites.lifts) || {};
+    LIFT.parts = []; LIFT.lids = [];
+    [].forEach.call(svg.querySelectorAll(".wm-lift"), function (g) {
+      var slug = g.getAttribute("data-slug"), spec = L[slug];
+      if (!spec) return;
+      [].forEach.call(g.querySelectorAll(".wm-lift-part"), function (n, i) {
+        var name = n.getAttribute("data-name");
+        var p = spec.parts.filter(function (q) { return q.name === name; })[0];
+        if (p) LIFT.parts.push({ g: n, p: p, slug: slug, ph: (slug.length * 1.3 + i * 2.1) % (Math.PI * 2) });
+      });
+    });
+    [].forEach.call(svg.querySelectorAll(".wm-soot-lid"), function (e, i) { LIFT.lids.push({ el: e, c: SOOT.eyes[i] }); });
+  }
+  /* motion rules - the ones prototypes/touches-review shows */
+  function liftAbout(px, py, op) { return "translate(" + px + "," + py + ") " + op + " translate(" + (-px) + "," + (-py) + ")"; }
+  function stepLifts(dt) {
+    if (!LIFT.parts.length && !LIFT.lids.length) return;
+    var TAU = Math.PI * 2, t = (LIFT.clock += dt);
+    var rain = document.body.classList.contains("weather-rain");
+    LIFT.gust += ((rain ? 1 : 0) - LIFT.gust) * (1 - Math.exp(-dt * .8));
+    Object.keys(LIFT.nudge).forEach(function (k) { LIFT.nudge[k] *= Math.exp(-dt / 1.1); });
+    LIFT.parts.forEach(function (q) {
+      var p = q.p, ph = q.ph, tf = "";
+      if (p.motion === "swing") {
+        var a = 1.4 * Math.sin(TAU * t / 3.4 + ph) + (LIFT.nudge[q.slug] || 0) * Math.sin(TAU * t / 1.2);
+        tf = "rotate(" + a.toFixed(2) + " " + p.pivot[0] + " " + p.pivot[1] + ")";
+      } else if (p.motion === "flutter") {
+        var f = (rain ? 1.8 : 1) * (2.0 * Math.sin(TAU * t / 2.3 + ph) + .7 * Math.sin(TAU * t / .95 + ph * 1.7));
+        tf = liftAbout(p.pivot[0], p.pivot[1], "skewX(" + f.toFixed(2) + ")");
+      } else if (p.motion === "wave") {
+        var w = (rain ? 1.5 : 1) * (6 * Math.sin(TAU * t / 1.4 + ph) + 2 * Math.sin(TAU * t / .6 + ph));
+        tf = liftAbout(p.pivot[0], p.pivot[1], "skewY(" + w.toFixed(2) + ")");
+      } else if (p.motion === "vane") {
+        var calm = 22 * Math.sin(TAU * t / 11), storm = 70 * Math.sin(TAU * t / 3.1) + 18 * Math.sin(TAU * t / 1.3);
+        var sx = Math.cos((calm + (storm - calm) * LIFT.gust) * Math.PI / 180);
+        if (Math.abs(sx) < .18) sx = sx < 0 ? -.18 : .18;              // never edge-on to nothing
+        tf = liftAbout(p.pivot[0], 0, "scale(" + sx.toFixed(3) + ",1)");
+      }
+      q.g.setAttribute("transform", tf);
+    });
+    if (LIFT.lids.length) {
+      var k = 0;
+      if (t >= LIFT.blinkAt && LIFT.blinkT < 0) { LIFT.blinkT = 0; LIFT.dbl = Math.random() < .25; }
+      if (LIFT.blinkT >= 0) {
+        var b = (LIFT.blinkT += dt), one = function (x) { return x < .06 ? x / .06 : x < .10 ? 1 : x < .16 ? 1 - (x - .10) / .06 : 0; };
+        k = one(b);
+        if (LIFT.dbl && b > .26) k = one(b - .26);
+        if (b >= (LIFT.dbl ? .42 : .16)) { LIFT.blinkT = -1; LIFT.blinkAt = t + 2.5 + Math.random() * 3.5; }
+      }
+      LIFT.lids.forEach(function (L) {
+        L.el.setAttribute("transform", liftAbout(L.c[0], L.c[1] - SOOT.r, "scale(1," + k.toFixed(3) + ")"));
+      });
+    }
+  }
+  function treeEase(t) { return t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; }
+  function stepTree(dt) {
+    if (!TREE) return;
+    var S = TREE_S, M = TREE.M, w = S.hover;
+    S.clock += dt;
+    if (reduced) S.pose = w ? 1 : 0;
+    else {
+      S.pose += ((w ? 1 : 0) - S.pose) * (1 - Math.exp(-dt * (w ? 6 : 8)));
+      if (Math.abs(S.pose - (w ? 1 : 0)) < .002) S.pose = w ? 1 : 0;
+    }
+    S.t = w ? S.t + dt : 0;
+    var e = treeEase(S.pose), draw = reduced ? S.pose : Math.max(0, Math.min(1, (S.pose - .55) / .4));
+    ["3", "8", "13"].forEach(function (v) {
+      var p = M.pieces[v], P = TREE.parts[v], sw = TREE_SWAY[v];
+      var ang = reduced ? 0 : sw[0] * (1 - .7 * e) * Math.sin(S.clock * 2 * Math.PI / sw[1] + sw[2]);
+      P.sway.setAttribute("transform", "rotate(" + ang.toFixed(2) + " " + p.pivot[0] + " " + p.pivot[1] + ")");
+      var dy = v === "8" ? -TREE_LIFT * e : TREE_DROP * e;
+      P.move.setAttribute("transform", "translate(0," + dy.toFixed(2) + ")");
+      P.ext.setAttribute("y2", (p.pivot[1] + Math.max(0, dy) + 2).toFixed(1));   // a child's rope lengthens
+      P.ext.style.display = dy > .5 ? "" : "none";
+    });
+    // edges: root's lower rim -> each child's top, with a little twine sag
+    var c8 = M.pieces["8"].centre, r8 = M.pieces["8"].r, ry = c8[1] - TREE_LIFT * e, k3 = M.pieces["3"], k13 = M.pieces["13"];
+    var ends = [[[c8[0] - r8 * .62, ry + r8 * .78], [k3.centre[0] + 6, k3.centre[1] + TREE_DROP * e - k3.r + 2]],
+                [[c8[0] + r8 * .62, ry + r8 * .78], [k13.centre[0] - 6, k13.centre[1] + TREE_DROP * e - k13.r + 2]]];
+    ends.forEach(function (ft, i) {
+      var a = ft[0], b = ft[1];
+      var dpath = "M" + a[0].toFixed(1) + "," + a[1].toFixed(1) + " Q" + ((a[0] + b[0]) / 2).toFixed(1) + "," +
+        (Math.max(a[1], b[1]) + 6).toFixed(1) + " " + b[0].toFixed(1) + "," + b[1].toFixed(1);
+      [TREE.edges[i], TREE.cores[i]].forEach(function (path) {
+        path.setAttribute("d", dpath);
+        var len = path.getTotalLength();
+        path.style.strokeDasharray = len;
+        path.style.strokeDashoffset = (len * (1 - draw)).toFixed(1);
+        path.style.opacity = draw > 0 ? 1 : 0;
+      });
+    });
+    // the search: a glint runs root -> child, then the child it found lights up
+    var g = (S.t - .8) / .55, path = TREE.edges[S.right ? 1 : 0];
+    var found = TREE.parts[S.right ? "13" : "3"].img, other = TREE.parts[S.right ? "3" : "13"].img;
+    var lit = reduced ? w : (w && g >= .95 && g < 1.6);
+    if (!reduced && w && S.pose === 1 && g > 0 && g < 1.35) {
+      var pt = path.getPointAtLength(path.getTotalLength() * treeEase(Math.min(1, g)));
+      TREE.glint.setAttribute("cx", pt.x.toFixed(1));
+      TREE.glint.setAttribute("cy", pt.y.toFixed(1));
+      TREE.glint.setAttribute("opacity", g < 1 ? 1 : Math.max(0, 1 - (g - 1) / .35).toFixed(2));
+    } else TREE.glint.setAttribute("opacity", 0);
+    found.style.filter = lit ? "brightness(1.18) drop-shadow(0 0 4px #fff2b0)" : "";
+    other.style.filter = "";
+  }
+  function startClocks(svg) {
+    clockHands = [].map.call(svg.querySelectorAll(".wm-clock-hands"), function (g) {
+      return [g.querySelector(".wm-clock-h"), g.querySelector(".wm-clock-m")];
+    });
+    clockKey = null;
+    if (!clockHands.length) return;
+    tickClocks();
+    clockTimer = setInterval(tickClocks, 1000);
+  }
+  function drawWheel() {
+    var m = window.WORLD_ART.sprites["mill-wheel"];
+    var f = Math.floor(WHEEL.angle / 45 * m.frames) % m.frames;
+    if (f === WHEEL.shown) return;          // touch the DOM only on a new frame
+    WHEEL.shown = f;
+    WHEEL.node.setAttribute("x", String(-f * m.w));
   }
 
   /* Bind the model to the nodes the render just produced, and settle the flock
@@ -403,6 +606,14 @@
     }
     FLIERS.forEach(drawFlier);
     if (TRAIN) { TRAIN.node = svg.querySelector(".wm-train"); stepTrain(0); }
+    WHEEL.node = svg.querySelector(".wm-wheel-strip");
+    WHEEL.shown = -1;
+    if (reduced) WHEEL.angle = 0;
+    if (WHEEL.node) drawWheel();
+    if (!WHEEL.vel) WHEEL.vel = 360 / WHEEL_REV.idle;
+    startClocks(svg);         // runs under reduced motion too - it is the time
+    startTree(svg);           // placed at rest; reduced motion poses it on hover
+    startLifts(svg);          // placed at rest; only the loop moves them
     if (reduced) return;      // placed, but never animated
     flyLast = performance.now();
     flyRaf = requestAnimationFrame(flyStep);
@@ -411,6 +622,8 @@
   function stopFlight() {
     if (flyRaf) cancelAnimationFrame(flyRaf);
     flyRaf = null;
+    if (clockTimer) clearInterval(clockTimer);
+    clockTimer = null;
   }
 
   /* Scenery placed in world space: [slug, x, y, displayWidth]. Framing reads
@@ -461,9 +674,116 @@
   }
   function paint(kind) {
     var d = artSize(kind);
+    var tree = treeArt(d);
     return '<image href="assets/world/buildings/' + d[2] + '.webp" ' +
       'x="' + (-Math.round(d[0] / 2)) + '" y="' + (-d[1]) + '" ' +
-      'width="' + d[0] + '" height="' + d[1] + '"/>';
+      'width="' + d[0] + '" height="' + d[1] + '"' +
+      (tree ? ' mask="url(#wm-tree-holes)"' : liftsFor(d) ? ' mask="url(#wm-lift-' + d[2] + ')"' : '') + '/>' +
+      millWheel(kind, d) + liftArt(d) + clockFace(d) + sootLids(d) + tree;
+  }
+  function liftsFor(d) {
+    var art = window.WORLD_ART || {};
+    return art.sprites && art.sprites.lifts && art.sprites.lifts[d[2]];
+  }
+  /* The building's lifted parts: a mask erases them from the painting (an
+     overlay cannot), the plate fills behind, and each part sits in a group
+     the loop transforms. Keyed by the art slug, in source pixels. */
+  function liftArt(d) {
+    var L = liftsFor(d), nat = window.WORLD_ART && window.WORLD_ART.buildings[d[2]];
+    if (!L || !nat) return "";
+    var x0 = -Math.round(d[0] / 2), y0 = -d[1], P = L.plate;
+    var tf = 'translate(' + x0 + ',' + y0 + ') scale(' +
+      (d[0] / nat[0]).toFixed(5) + ',' + (d[1] / nat[1]).toFixed(5) + ')';
+    var box = 'x="' + x0 + '" y="' + y0 + '" width="' + d[0] + '" height="' + d[1] + '"';
+    var at = function (o) { return 'x="' + o.at[0] + '" y="' + o.at[1] + '" width="' + o.w + '" height="' + o.h + '"'; };
+    var base = 'assets/world/sprites/lift-' + d[2] + '-';
+    var s = '<defs><mask id="wm-lift-' + d[2] + '" maskUnits="userSpaceOnUse" ' + box + '>' +
+      '<rect ' + box + ' fill="#fff"/><g transform="' + tf + '"><image href="' + base + 'holes.webp" ' + at(P) + '/></g></mask></defs>' +
+      '<g class="wm-lift" data-slug="' + d[2] + '" pointer-events="none" transform="' + tf + '">' +
+      '<image href="' + base + 'plate.webp" ' + at(P) + '/>';
+    L.parts.forEach(function (p) {
+      s += '<g class="wm-lift-part" data-name="' + p.name + '"><image href="' + base + p.name + '.webp" ' + at(p) + '/></g>';
+    });
+    return s + '</g>';
+  }
+  function sootLids(d) {
+    var nat = window.WORLD_ART && window.WORLD_ART.buildings[d[2]];
+    if (d[2] !== SOOT.slug || !nat) return "";
+    var s = '<g class="wm-soot" pointer-events="none" transform="translate(' + (-Math.round(d[0] / 2)) + ',' + (-d[1]) +
+      ') scale(' + (d[0] / nat[0]).toFixed(5) + ',' + (d[1] / nat[1]).toFixed(5) + ')">';
+    SOOT.eyes.forEach(function (e) {
+      s += '<ellipse class="wm-soot-lid" cx="' + e[0] + '" cy="' + e[1] + '" rx="' + SOOT.r + '" ry="' + SOOT.r +
+        '" transform="scale(1,0)"/>';
+    });
+    return s + '</g>';
+  }
+  /* The tree drawn without its medallions (masked), the fill behind them, the
+     BST edges, then each medallion in a sway group whose clip hides a lifted
+     rope above its knot. All in the tree's source pixels. */
+  function treeArt(d) {
+    var art = window.WORLD_ART || {};
+    var M = art.sprites && art.sprites["tree-medallions"];
+    var nat = art.buildings && art.buildings[d[2]];
+    if (d[2] !== "sorting-tree" || !M || !nat) return "";
+    var x0 = -Math.round(d[0] / 2), y0 = -d[1], P = M.plate;
+    var tf = 'translate(' + x0 + ',' + y0 + ') scale(' +
+      (d[0] / nat[0]).toFixed(5) + ',' + (d[1] / nat[1]).toFixed(5) + ')';
+    var box = 'x="' + x0 + '" y="' + y0 + '" width="' + d[0] + '" height="' + d[1] + '"';
+    var at = function (o) { return 'x="' + o.at[0] + '" y="' + o.at[1] + '" width="' + o.w + '" height="' + o.h + '"'; };
+    var s = '<defs><mask id="wm-tree-holes" maskUnits="userSpaceOnUse" ' + box + '>' +
+      '<rect ' + box + ' fill="#fff"/><g transform="' + tf + '">' +
+      '<image href="assets/world/sprites/tree-holes.webp" ' + at(P) + '/></g></mask>';
+    ["3", "8", "13"].forEach(function (v) {
+      var p = M.pieces[v];
+      s += '<clipPath id="wm-tree-c' + v + '"><rect x="' + (p.pivot[0] - 60) + '" y="' + (p.pivot[1] - 1) +
+        '" width="120" height="220"/></clipPath>';
+    });
+    s += '</defs><g class="wm-tree" pointer-events="none" transform="' + tf + '">' +
+      '<image class="wm-tree-fill" href="assets/world/sprites/tree-plate.webp" ' + at(P) + '/>' +
+      '<g class="wm-tree-lines"><path class="wm-tree-edge"/><path class="wm-tree-edge"/>' +
+      '<path class="wm-tree-core"/><path class="wm-tree-core"/></g>';
+    ["3", "8", "13"].forEach(function (v) {
+      var p = M.pieces[v];
+      s += '<g class="wm-tree-sway" data-v="' + v + '">' +
+        '<line class="wm-tree-ext" x1="' + p.pivot[0] + '" y1="' + p.pivot[1] + '" x2="' + p.pivot[0] +
+        '" y2="' + p.pivot[1] + '" style="display:none"/>' +
+        '<g clip-path="url(#wm-tree-c' + v + ')"><g class="wm-tree-move">' +
+        '<image class="wm-tree-piece" href="assets/world/sprites/tree-m' + v + '.webp" ' + at(p) + '/></g></g></g>';
+    });
+    return s + '<circle class="wm-tree-glint" r="6" opacity="0"/></g>';
+  }
+  /* Keyed by the ART, not the kind: any building drawn with a clocked painting
+     gets its live clock. Same source-pixel transform as the wheel. */
+  function clockFace(d) {
+    var art = window.WORLD_ART || {};
+    var m = art.sprites && art.sprites["clock-" + d[2]];
+    var nat = art.buildings && art.buildings[d[2]];
+    if (!m || !nat) return "";
+    return '<g class="wm-clock" pointer-events="none" transform="translate(' +
+      (-Math.round(d[0] / 2)) + ',' + (-d[1]) + ') scale(' +
+      (d[0] / nat[0]).toFixed(5) + ',' + (d[1] / nat[1]).toFixed(5) + ')">' +
+      '<image href="assets/world/sprites/clock-' + d[2] + '.webp" x="' + m.at[0] + '" y="' + m.at[1] +
+      '" width="' + m.w + '" height="' + m.h + '"/>' +
+      '<g class="wm-clock-hands" transform="translate(' + m.centre[0] + ',' + m.centre[1] + ')">' +
+      '<line class="wm-clock-h" x1="0" y1="0" x2="0" y2="' + (-m.r * 0.5).toFixed(2) + '" stroke-width="1.5"/>' +
+      '<line class="wm-clock-m" x1="0" y1="0" x2="0" y2="' + (-m.r * 0.8).toFixed(2) + '" stroke-width="0.95"/>' +
+      '<circle r="1.1"/></g></g>';
+  }
+  /* Laid in the building's own source pixels, then scaled exactly as the
+     building image is stretched (x and y separately - its width is rounded),
+     so the strip registers on the painted wheel pixel for pixel. */
+  function millWheel(kind, d) {
+    var art = window.WORLD_ART || {};
+    var m = art.sprites && art.sprites["mill-wheel"];
+    var nat = art.buildings && art.buildings[d[2]];
+    if (kind !== "mill" || !m || !nat) return "";
+    return '<g class="wm-wheel" pointer-events="none" transform="translate(' +
+      (-Math.round(d[0] / 2)) + ',' + (-d[1]) + ') scale(' +
+      (d[0] / nat[0]).toFixed(5) + ',' + (d[1] / nat[1]).toFixed(5) + ')">' +
+      '<svg x="' + m.at[0] + '" y="' + m.at[1] + '" width="' + m.w + '" height="' + m.h +
+      '" viewBox="0 0 ' + m.w + ' ' + m.h + '" overflow="hidden">' +
+      '<image class="wm-wheel-strip" href="assets/world/sprites/mill-wheel.webp" x="0" y="0" ' +
+      'width="' + (m.w * m.frames) + '" height="' + m.h + '"/></svg></g>';
   }
   /* Buildings used to carry their own night glow: an ellipse sized from the
      building and centred ON it, which is the signature of a light SOURCE and
@@ -736,6 +1056,9 @@
     var placed = [], southSeat = 0;
     ps.forEach(function (p) {
       var L = LAYOUT[p.id];
+      // a project with no painted building yet stays off the map rather than
+      // borrowing a copy of the Schoolhouse; it is still in the list and deck
+      if (!L && UNMAPPED[p.id]) return;
       if (!L) { L = { x: 620 + (southSeat++) * 150, y: 920, kind: "generic", label: p.title.slice(0, 16) }; }
       placed.push({ p: p, L: L });
     });
@@ -906,6 +1229,7 @@
      by picking it out of the list. */
   function openDetail(p) {
     if (p.id === "vr-escape-room") { window.location.href = "kellie.html"; return; }
+    if (p.id === "do-pipeline") WHEEL.working = true;     // eases back once the scroll closes
     window.PORTFOLIO_PROJ_SCROLL.open(p);
   }
 
@@ -1118,6 +1442,20 @@
     function mark(ev, on) {
       var b = ev.target.closest && ev.target.closest(".wm-b");
       if (!b) return;
+      if (b.getAttribute("data-id") === "do-pipeline") WHEEL.hover = on;
+      // moving between a building's own parts fires out/over pairs - only a
+      // real enter or leave counts (or each wiggle would flip the tree's search)
+      var real = !(ev.relatedTarget && b.contains(ev.relatedTarget));
+      if (real && on) {
+        var lg = b.querySelector(".wm-lift");
+        if (lg) LIFT.nudge[lg.getAttribute("data-slug")] = 6;          // the sign gets a push
+        if (b.querySelector(".wm-soot")) LIFT.blinkAt = LIFT.clock;    // the soot notices you
+      }
+      if (TREE && b.querySelector(".wm-tree") && real) {
+        if (TREE_S.hover && !on) TREE_S.right = !TREE_S.right;
+        TREE_S.hover = on;
+        if (reduced) stepTree(0);
+      }
       var lab = svg.querySelector('#wm-labels .wm-board[data-id="' + b.getAttribute("data-id") + '"]');
       if (lab) lab.classList.toggle("is-hot", on);
     }

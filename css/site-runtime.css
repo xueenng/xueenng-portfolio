@@ -3636,6 +3636,31 @@ body.touring #sprite { display: none; }   /* one Suu at a time */
    contact pool underneath cannot: it softens the CUT itself, so the outline
    stops looking scissored. Kept subtle - a strong shadow just makes it float. */
 .worldmap .wm-b image { filter: drop-shadow(0 2px 3px rgba(46, 38, 22, .30)); }
+/* The mill's turning wheel is part of its building's painting - the building
+   already casts the shadow. The night grade (.wm-night #wm-pan image) outranks
+   this, so house and wheel still grade together after dark. */
+.worldmap .wm-b .wm-wheel image { filter: none; }
+/* Live clock hands on the Town Hall and Schoolhouse, in the map's ink. The
+   dial patch is painting like the wheel (no second shadow); the hands are
+   vector, so the night grade every sprite gets is given to them by hand. */
+.worldmap .wm-b .wm-clock image { filter: none; }
+.worldmap .wm-clock-hands { stroke: #3a2a1a; fill: #3a2a1a; stroke-linecap: round; }
+.worldmap.wm-night .wm-clock-hands { filter: brightness(.6) saturate(.68); }
+/* Sorting Tree medallions. The fill behind them is painting, not a sprite of
+   its own - no shadow; the lifted medallions keep the building shadow they
+   always had. Edges are vector twine, so they take the night grade by hand;
+   the search glint is light and stays bright. */
+.worldmap .wm-b .wm-tree .wm-tree-fill { filter: none; }
+.worldmap .wm-tree-edge { fill: none; stroke: #8a6434; stroke-width: 5; stroke-linecap: round; }
+.worldmap .wm-tree-core { fill: none; stroke: #d9b06a; stroke-width: 2.2; stroke-linecap: round; }
+.worldmap .wm-tree-ext { stroke: #c49a5a; stroke-width: 3; stroke-linecap: round; }
+.worldmap .wm-tree-glint { fill: #fff4c8; }
+.worldmap.wm-night .wm-tree-lines, .worldmap.wm-night .wm-tree-ext { filter: brightness(.6) saturate(.68); }
+/* Lifted parts (signs, banners, pennant, weathervane) are painting, already
+   inside their building's shadow - no second one. The night grade still
+   reaches them as images. The soot's eyelids are its own black. */
+.worldmap .wm-b .wm-lift image { filter: none; }
+.worldmap .wm-soot-lid { fill: #1f1c1b; }
 
 /* Flight is integrated per frame in worldmap.js and written to the transform
    attribute, so there are no flight keyframes here any more - a keyframe path
