@@ -3725,6 +3725,10 @@ body.touring #sprite { display: none; }   /* one Suu at a time */
 .worldmap .wm-tree-ext { stroke: #c49a5a; stroke-width: 3; stroke-linecap: round; }
 .worldmap .wm-tree-glint { fill: #fff4c8; }
 .worldmap.wm-night .wm-tree-lines, .worldmap.wm-night .wm-tree-ext { filter: brightness(.6) saturate(.68); }
+/* Work buildings acting out their jobs (worldmap.js JOB_BUILD): the "ink"
+   (crates, rate card, pinned pages) is drawn on the painting, so it takes the
+   night grade by hand; the "light" (coin, ticks, letters, beam) stays bright. */
+.worldmap.wm-night .wm-job-ink { filter: brightness(.6) saturate(.68); }
 /* Lifted parts (signs, banners, pennant, weathervane) are painting, already
    inside their building's shadow - no second one. The night grade still
    reaches them as images. The soot's eyelids are its own black. */

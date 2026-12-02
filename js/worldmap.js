@@ -444,6 +444,7 @@
     stepWheel(dt);
     stepTree(dt);
     stepLifts(dt);
+    stepJobs(dt);
     flyRaf = requestAnimationFrame(flyStep);
   }
 
@@ -585,6 +586,208 @@
     found.style.filter = lit ? "brightness(1.18) drop-shadow(0 0 4px #fff2b0)" : "";
     other.style.filter = "";
   }
+
+  /* Work buildings act out their jobs while you point at them (owner
+     2026-12-02, prototypes/work-buildings-review): FIFO crates at the Counting
+     House, the month's rates on the Exchange House sign, a Post Office letter
+     that splits into email + Teams, the Watchtower's heartbeat / fault /
+     restart, and the Print Shop's pages pinning themselves up. Vector overlays
+     in each painting's own source pixels - nothing redrawn. Each loops while
+     hovered and rides the flight loop; under reduced motion hovering shows the
+     end state, still. Rates, batch numbers and amounts are illustrative. */
+  var JOB_NS = "http://www.w3.org/2000/svg";
+  var JOB_DUR = { "counting-house": 3.2, "exchange-house": 5.2, "post-office": 3.4, "watchtower": 6.2, "print-shop": 4.6 };
+  /* Reduced motion holds the moment that shows the result (the prototype used
+     the loop's last frame, which is blank for three of them - all faded out). */
+  var JOB_HOLD = { "counting-house": 3.0, "exchange-house": 5.1, "post-office": 2.2, "watchtower": 5.0, "print-shop": 3.5 };
+  var JOB_FONT = "Segoe UI, sans-serif";
+  var JOBS = [];
+  function jel(tag, a, parent) {
+    var e = document.createElementNS(JOB_NS, tag);
+    for (var k in a) e.setAttribute(k, a[k]);
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+  function jseg(t, a, b) { return Math.max(0, Math.min(1, (t - a) / (b - a))); }
+  function jlerp(a, b, x) { return a + (b - a) * x; }
+  function jtext(parent, a, s) { a["font-family"] = a["font-family"] || JOB_FONT; var t = jel("text", a, parent); t.textContent = s; return t; }
+  var JOB_BUILD = {
+    /* FIFO: four crates on the path; the oldest leaves (+RM), the queue moves
+       up and a new batch comes out of the arched door */
+    "counting-house": function (ink, light) {
+      var SLOT = [118, 141, 164, 187], Y = 274, W = 19, H = 16, DOOR = [203, 250], first = 101;
+      var crates = [];
+      for (var i = 0; i < 5; i++) {
+        var c = jel("g", {}, ink);
+        jel("rect", { x: -W / 2, y: -H, width: W, height: H, rx: 1.2, fill: "#c99a5e", stroke: "#6e4b26", "stroke-width": 1.1 }, c);
+        jel("line", { x1: -W / 2 + 1, y1: -H / 2, x2: W / 2 - 1, y2: -H / 2, stroke: "#8a6434", "stroke-width": .8 }, c);
+        crates.push({ g: c, t: jtext(c, { x: 0, y: -H / 2 - 1.3, "font-size": 6.2, "font-weight": 700, "text-anchor": "middle", fill: "#2c1d0e" }, "") });
+      }
+      var coin = jel("g", { opacity: 0 }, light);
+      jel("circle", { r: 7, fill: "#f2c94c", stroke: "#a87b14", "stroke-width": 1 }, coin);
+      jtext(coin, { y: 2.4, "font-size": 7, "font-weight": 800, "text-anchor": "middle", fill: "#6b4a07" }, "RM");
+      var cycles = 0, lastLoop = -1;
+      return function (t, on, loop) {
+        if (loop !== lastLoop) { if (lastLoop >= 0) cycles++; lastLoop = loop; }
+        var base = first + cycles;
+        var out = treeEase(jseg(t, .1, .9)), shift = treeEase(jseg(t, .9, 1.7)), arrive = treeEase(jseg(t, 1.7, 2.5));
+        crates.forEach(function (c, i) {
+          var x, y = Y, op = 1, id = base + i;
+          if (i === 0) { x = jlerp(SLOT[0], SLOT[0] - 40, out); op = 1 - out; }
+          else if (i < 4) x = jlerp(SLOT[i], SLOT[i - 1], shift);
+          else { x = jlerp(DOOR[0], SLOT[3], arrive); y = jlerp(DOOR[1], Y, arrive); op = arrive > 0 ? 1 : 0; }
+          if (!on) { x = i < 4 ? SLOT[i] : DOOR[0]; y = i < 4 ? Y : DOOR[1]; op = i < 4 ? 1 : 0; id = first + i; }
+          c.g.setAttribute("transform", "translate(" + x.toFixed(1) + "," + y.toFixed(1) + ")");
+          c.g.setAttribute("opacity", op.toFixed(2));
+          c.t.textContent = String(id);
+        });
+        var cp = jseg(t, .35, 1.25);
+        coin.setAttribute("opacity", on && cp > 0 && cp < 1 ? (1 - cp).toFixed(2) : 0);
+        coin.setAttribute("transform", "translate(" + (SLOT[0] - 22) + "," + (Y - 22 - 26 * treeEase(cp)).toFixed(1) + ")");
+      };
+    },
+    /* Forex: the month's rates flip on the blank hanging sign (riding its
+       swing), then a green tick */
+    "exchange-house": function (ink, light, host) {
+      var CX = 245, CY = 131, RATES = [["USD", "4.47"], ["SGD", "3.31"], ["EUR", "4.86"], ["GBP", "5.62"]];
+      var card = jel("g", { opacity: 0 }, host ? host.ink : ink);
+      jel("rect", { x: 227, y: 118, width: 37, height: 27, rx: 1.5, fill: "#f4e8c8" }, card);
+      var cur = jtext(card, { x: CX, y: 127.5, "font-size": 7, "font-weight": 800, "text-anchor": "middle", fill: "#8a6434", "letter-spacing": ".08em" }, "");
+      var val = jtext(card, { x: CX, y: 140, "font-size": 11, "font-weight": 800, "text-anchor": "middle", fill: "#2c2416", "font-family": "Georgia, serif" }, "");
+      var ok = jel("g", { opacity: 0 }, host ? host.light : light);
+      jel("rect", { x: 227, y: 118, width: 37, height: 27, rx: 1.5, fill: "#e3f1df" }, ok);
+      jtext(ok, { x: CX, y: 131, "font-size": 12, "font-weight": 800, "text-anchor": "middle", fill: "#1d8a4b" }, "✓");
+      jtext(ok, { x: CX, y: 141, "font-size": 5.6, "font-weight": 700, "text-anchor": "middle", fill: "#1d6a3b" }, "BNM rates in");
+      return function (t, on) {
+        if (!on) { card.setAttribute("opacity", 0); ok.setAttribute("opacity", 0); return; }
+        card.setAttribute("opacity", 1);
+        var step = .85, k = Math.floor(t / step);
+        if (k < RATES.length) {
+          var f = (t - k * step) / step, flip = f < .12 ? f / .12 : 1;
+          cur.textContent = RATES[k][0]; val.textContent = RATES[k][1];
+          card.setAttribute("transform", "translate(0," + CY + ") scale(1," + Math.abs(Math.cos((1 - flip) * Math.PI / 2)).toFixed(3) + ") translate(0," + (-CY) + ")");
+          ok.setAttribute("opacity", 0);
+        } else {
+          card.setAttribute("transform", "");
+          ok.setAttribute("opacity", Math.min(1, (t - RATES.length * step) * 4).toFixed(2));
+        }
+      };
+    },
+    /* Notify Hub: a letter from the postbox splits into an email and a Teams chat */
+    "post-office": function (ink, light) {
+      var SLOT = [187, 112];
+      function envelope() {
+        var e = jel("g", { opacity: 0 }, light);
+        jel("rect", { x: -6.5, y: -4.5, width: 13, height: 9, rx: 1, fill: "#fffaf0", stroke: "#7a6a52", "stroke-width": .8 }, e);
+        jel("path", { d: "M-6.5,-4.5 L0,0.8 L6.5,-4.5", fill: "none", stroke: "#7a6a52", "stroke-width": .8 }, e);
+        return e;
+      }
+      var letter = envelope(), mail = envelope();
+      var teams = jel("g", { opacity: 0 }, light);
+      jel("path", { d: "M-7,-5 h14 a2,2 0 0 1 2,2 v6 a2,2 0 0 1 -2,2 h-9 l-3,3 v-3 h-2 a2,2 0 0 1 -2,-2 v-6 a2,2 0 0 1 2,-2z", fill: "#6264a7" }, teams);
+      [-3.5, 0, 3.5].forEach(function (x) { jel("circle", { cx: x, cy: 0, r: .95, fill: "#fff" }, teams); });
+      var lab1 = jtext(light, { "font-size": 6.5, "font-weight": 700, "text-anchor": "middle", fill: "#3a2a1a", opacity: 0 }, "email");
+      var lab2 = jtext(light, { "font-size": 6.5, "font-weight": 700, "text-anchor": "middle", fill: "#3a2a1a", opacity: 0 }, "Teams");
+      function at(n, x, y, s, o) {
+        n.setAttribute("transform", "translate(" + x.toFixed(1) + "," + y.toFixed(1) + ") scale(" + s.toFixed(2) + ")");
+        n.setAttribute("opacity", o.toFixed(2));
+      }
+      return function (t, on) {
+        if (!on) { [letter, mail, teams, lab1, lab2].forEach(function (n) { n.setAttribute("opacity", 0); }); return; }
+        var up = treeEase(jseg(t, 0, .55));
+        at(letter, SLOT[0], jlerp(SLOT[1], SLOT[1] - 22, up), jlerp(.4, 1.4, up), t < .8 ? Math.min(1, t * 5) : 0);
+        var f = treeEase(jseg(t, .8, 2.1)), fade = 1 - jseg(t, 2.3, 2.9), o = t >= .8 ? fade : 0;
+        at(mail, jlerp(SLOT[0], 150, f), jlerp(SLOT[1] - 22, 60 - 8 * Math.sin(f * Math.PI), f), 1.6, o);
+        at(teams, jlerp(SLOT[0], 228, f), jlerp(SLOT[1] - 22, 54 - 8 * Math.sin(f * Math.PI), f), 1.6, o);
+        var lo = t >= 1.6 ? fade : 0;
+        at(lab1, 150, 80, 1, lo); at(lab2, 228, 76, 1, lo);
+      };
+    },
+    /* Report-server watchdog: green heartbeat, amber fault, beam sweep, "back" */
+    "watchtower": function (ink, light) {
+      var C = [105, 47];
+      var beam = jel("path", { d: "M0,0 L128,-30 A131,131 0 0 1 128,30 Z", fill: "url(#wm-job-beam)", opacity: 0 }, light);
+      var halo = jel("circle", { cx: C[0], cy: C[1], r: 6, fill: "#3fd97a", opacity: 0 }, light);
+      var orb = jel("circle", { cx: C[0], cy: C[1], r: 5.2, fill: "#3fd97a", stroke: "#1d6a3b", "stroke-width": .8, opacity: 0 }, light);
+      var bang = jtext(light, { x: C[0], y: C[1] + 2.4, "font-size": 8.5, "font-weight": 900, "text-anchor": "middle", fill: "#5a3600", opacity: 0 }, "!");
+      var msg = jel("g", { opacity: 0 }, light);
+      jel("rect", { x: 66, y: -15, width: 78, height: 14, rx: 3, fill: "#e3f1df", stroke: "#1d8a4b", "stroke-width": .9 }, msg);
+      jtext(msg, { x: 105, y: -5, "font-size": 7.5, "font-weight": 800, "text-anchor": "middle", fill: "#1d6a3b" }, "✓ report server back");
+      return function (t, on) {
+        if (!on) { [beam, halo, orb, bang, msg].forEach(function (n) { n.setAttribute("opacity", 0); }); return; }
+        var amber = t >= 2.6 && t < 4.4, col = amber ? "#f0a52a" : "#3fd97a";
+        orb.setAttribute("fill", col); halo.setAttribute("fill", col);
+        orb.setAttribute("stroke", amber ? "#8a5a00" : "#1d6a3b");
+        var beat = amber ? (Math.sin(t * 22) > 0 ? 1 : .35) : 1;
+        orb.setAttribute("opacity", beat);
+        bang.setAttribute("opacity", amber ? beat : 0);
+        var p = (t % .8) / .8;                                     // heartbeat ripple
+        halo.setAttribute("r", (5 + 12 * p).toFixed(1));
+        halo.setAttribute("opacity", amber ? 0 : (0.6 * (1 - p)).toFixed(2));
+        var s = jseg(t, 3.1, 4.4);
+        beam.setAttribute("opacity", s > 0 && s < 1 ? Math.min(1, Math.sin(s * Math.PI) * 1.4).toFixed(2) : 0);
+        beam.setAttribute("transform", "translate(" + C[0] + "," + C[1] + ") rotate(" + (-170 + 340 * treeEase(s)).toFixed(1) + ")");
+        var m = jseg(t, 4.5, 4.8), mo = 1 - jseg(t, 5.7, 6.1);
+        msg.setAttribute("opacity", t >= 4.5 ? Math.min(m, mo).toFixed(2) : 0);
+        msg.setAttribute("transform", "translate(0," + (-4 * m).toFixed(1) + ")");
+      };
+    },
+    /* Work record: pages fly from the door and pin themselves to the notice board */
+    "print-shop": function (ink, light) {
+      var DOOR = [116, 160], PINS = [[197, 145], [209, 149], [202, 160]];
+      var pages = PINS.map(function () {
+        var p = jel("g", { opacity: 0 }, ink);
+        jel("rect", { x: -5, y: -6.5, width: 10, height: 13, fill: "#fffdf6", stroke: "#8f8270", "stroke-width": .6 }, p);
+        [-3, -1, 1, 3].forEach(function (y, i) { jel("line", { x1: -3.4, y1: y, x2: i === 3 ? .5 : 3.4, y2: y, stroke: "#9aa0a8", "stroke-width": .7 }, p); });
+        jel("circle", { cx: 0, cy: -5.6, r: .9, fill: "#c23c3c" }, p);
+        return p;
+      });
+      var done = jel("g", { opacity: 0 }, light);
+      jel("rect", { x: 189, y: 165, width: 31, height: 9, rx: 2, fill: "#e3f1df", stroke: "#1d8a4b", "stroke-width": .7 }, done);
+      jtext(done, { x: 204.5, y: 171.6, "font-size": 6, "font-weight": 800, "text-anchor": "middle", fill: "#1d6a3b" }, "report ✓");
+      return function (t, on) {
+        if (!on) { pages.forEach(function (p) { p.setAttribute("opacity", 0); }); done.setAttribute("opacity", 0); return; }
+        var fade = 1 - jseg(t, 4.0, 4.5);
+        pages.forEach(function (p, i) {
+          if (t < .15 + i * .75) { p.setAttribute("opacity", 0); return; }
+          var f = treeEase(jseg(t, .15 + i * .75, .95 + i * .75));
+          var x = jlerp(DOOR[0], PINS[i][0], f), y = jlerp(DOOR[1], PINS[i][1], f) - 26 * Math.sin(f * Math.PI);
+          p.setAttribute("transform", "translate(" + x.toFixed(1) + "," + y.toFixed(1) + ") rotate(" +
+            jlerp(-25, (i - 1) * 6, f).toFixed(1) + ") scale(" + jlerp(.6, 1.35, f).toFixed(2) + ")");
+          p.setAttribute("opacity", fade.toFixed(2));
+        });
+        done.setAttribute("opacity", t >= 2.9 ? Math.min(jseg(t, 2.9, 3.2), fade).toFixed(2) : 0);
+      };
+    }
+  };
+  /* Bind each rendered .wm-job group to its overlay. The Exchange House card
+     is built inside the lifted sign's own group, so it swings with the sign. */
+  function startJobs(svg) {
+    JOBS = [];
+    [].forEach.call(svg.querySelectorAll(".wm-job"), function (g) {
+      var slug = g.getAttribute("data-slug"), build = JOB_BUILD[slug];
+      if (!build) return;
+      var b = g.closest(".wm-b"), sign = b && b.querySelector('.wm-lift-part[data-name="sign"]');
+      var host = sign ? { ink: jel("g", { "class": "wm-job-ink" }, sign), light: jel("g", { "class": "wm-job-light" }, sign) } : null;
+      var j = { node: g, slug: slug, dur: JOB_DUR[slug], hover: false, t: 0, loop: 0, wasOn: false };
+      j.draw = build(g.querySelector(".wm-job-ink"), g.querySelector(".wm-job-light"), host);
+      j.draw(0, false, 0);
+      JOBS.push(j);
+    });
+  }
+  function stepJobs(dt) {
+    JOBS.forEach(function (j) {
+      if (!j.hover) {
+        if (j.wasOn) { j.t = 0; j.draw(0, false, j.loop); j.wasOn = false; }
+        return;
+      }
+      if (!j.wasOn) { j.t = 0; j.wasOn = true; }
+      if (reduced) { j.draw(JOB_HOLD[j.slug], true, j.loop); return; }   // the result, no movement
+      j.t += dt;
+      if (j.t >= j.dur) { j.t -= j.dur; j.loop++; }
+      j.draw(j.t, true, j.loop);
+    });
+  }
   function startClocks(svg) {
     clockHands = [].map.call(svg.querySelectorAll(".wm-clock-hands"), function (g) {
       return [g.querySelector(".wm-clock-h"), g.querySelector(".wm-clock-m")];
@@ -629,6 +832,7 @@
     startClocks(svg);         // runs under reduced motion too - it is the time
     startTree(svg);           // placed at rest; reduced motion poses it on hover
     startLifts(svg);          // placed at rest; only the loop moves them
+    startJobs(svg);           // after the lifts: the Exchange House card rides its sign
     if (reduced) return;      // placed, but never animated
     flyLast = performance.now();
     flyRaf = requestAnimationFrame(flyStep);
@@ -695,7 +899,20 @@
       'x="' + (-Math.round(d[0] / 2)) + '" y="' + (-d[1]) + '" ' +
       'width="' + d[0] + '" height="' + d[1] + '"' +
       (tree ? ' mask="url(#wm-tree-holes)"' : liftsFor(d) ? ' mask="url(#wm-lift-' + d[2] + ')"' : '') + '/>' +
-      millWheel(kind, d) + liftArt(d) + clockFace(d) + sootLids(d) + tree;
+      millWheel(kind, d) + liftArt(d) + clockFace(d) + sootLids(d) + tree + jobArt(d);
+  }
+  /* The empty overlay groups for a work building's job (startJobs fills them),
+     in the painting's source pixels like the lifts. The Watchtower's beam
+     gradient rides along - there is one Watchtower, so the id is unique. */
+  function jobArt(d) {
+    var nat = window.WORLD_ART && window.WORLD_ART.buildings[d[2]];
+    if (!JOB_BUILD[d[2]] || !nat) return "";
+    var beam = d[2] === "watchtower" ? '<defs><radialGradient id="wm-job-beam" cx="0" cy=".5" r="1">' +
+      '<stop offset="0" stop-color="#fff3a6" stop-opacity="1"/><stop offset=".55" stop-color="#fff3a6" stop-opacity=".55"/>' +
+      '<stop offset="1" stop-color="#fff3a6" stop-opacity="0"/></radialGradient></defs>' : "";
+    return beam + '<g class="wm-job" data-slug="' + d[2] + '" pointer-events="none" transform="translate(' +
+      (-Math.round(d[0] / 2)) + ',' + (-d[1]) + ') scale(' + (d[0] / nat[0]).toFixed(5) + ',' + (d[1] / nat[1]).toFixed(5) +
+      ')"><g class="wm-job-ink"></g><g class="wm-job-light"></g></g>';
   }
   function liftsFor(d) {
     var art = window.WORLD_ART || {};
@@ -1469,6 +1686,12 @@
         if (lg) LIFT.nudge[lg.getAttribute("data-slug")] = 6;          // the sign gets a push
         if (b.querySelector(".wm-soot")) LIFT.blinkAt = LIFT.clock;    // the soot notices you
       }
+      var jg = real && b.querySelector(".wm-job");
+      if (jg) JOBS.forEach(function (j) {
+        if (j.node !== jg) return;
+        j.hover = on;
+        if (reduced) stepJobs(0);       // no loop runs: show (or clear) the end state now
+      });
       if (TREE && b.querySelector(".wm-tree") && real) {
         if (TREE_S.hover && !on) TREE_S.right = !TREE_S.right;
         TREE_S.hover = on;
