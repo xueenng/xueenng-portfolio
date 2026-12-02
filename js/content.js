@@ -61,7 +61,7 @@ window.PORTFOLIO_CONTENT = {
     ],
     "stats": [
       {
-        "value": "18",
+        "value": "19",
         "label": "projects you can run right here"
       },
       {
