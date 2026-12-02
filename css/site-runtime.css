@@ -4223,6 +4223,13 @@ body.sed-on .sed-layer { pointer-events: none; }
   overflow-y: auto;
   pointer-events: auto;
 }
+/* Desktop: the first automatic guide sits in the bottom-left corner (grass and
+   lake), not under the filters, where it hid the Watchtower (70% at 1440x900)
+   and part of the Counting House. Measured 2026-12-02: no building covered at
+   1280x720 to 1920x1080. Phones keep the top position (no building there). */
+@media (min-width: 761px) {
+  .pj-root.is-map .wm-legend:not(.is-reopened) { top: auto; bottom: 14px; }
+}
 /* the parchment wash: just enough to read the title + tabs over a bright sky,
    sized to that corner only so the rest of the valley stays uncovered. Tuned
    by rendering (Step 8), not guessed. */
