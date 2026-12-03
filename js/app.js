@@ -191,10 +191,133 @@
     }
   }
 
+  /* ---------- hero stats written in ink (CR051) ----------
+     A quill writes each number onto the paper strip, left to right, once per page
+     load: the first time the strip is on screen and the startup intro has gone.
+     The ink lands dark and wet and dries to the normal colour; each label fades in
+     as its number is finished. Numbers stay real text the whole time (a CSS mask
+     hides the unwritten part), and reduced motion never arms it. Ported from
+     prototypes/hero-ink-footer-review (timings: numbers ~0.76 s, labels ~0.96 s). */
+  var inkHold = false;
+  var INK_QUILL = '<g transform="rotate(28 8 97)">' +
+    '<path d="M8 74 C -7 60 -6 30 8 3 C 23 28 23 60 8 74 Z" fill="#fbf4e2" stroke="#b9a684" stroke-width="1"/>' +
+    '<path d="M8 66 L1 58 M8 56 L0 47 M8 46 L1 37 M8 36 L3 27 M8 61 L15 53 M8 51 L16 42 M8 41 L15 32 M8 31 L13 22" stroke="#d6c7a6" stroke-width=".8" fill="none"/>' +
+    '<path d="M8 98 L8 6" stroke="#7d6c4f" stroke-width="1.5" stroke-linecap="round"/>' +
+    '<path d="M6.2 84 L8 98 L9.8 84 Z" fill="#1a2215"/></g>';
+  function inkWanted() {
+    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return false;
+    return "IntersectionObserver" in window && !!$("#hero-stats");
+  }
+  function heroInk() {
+    var strip = $("#hero-stats");
+    var nums = $all(".stat > b", strip), labels = $all(".stat > span", strip);
+    if (!nums.length) { inkHold = false; return; }
+    var FE = 14, raf = 0;
+    function textBox(b) { var r = document.createRange(); r.selectNodeContents(b); return r.getBoundingClientRect(); }
+    function mask(b, p) {
+      var m = "";
+      if (p != null) {
+        var off = textBox(b).left - b.getBoundingClientRect().left;
+        m = p <= 0 ? "linear-gradient(transparent,transparent)"
+          : "linear-gradient(90deg,#000 0,#000 " + Math.max(0, off + p - FE).toFixed(1) + "px,transparent " + (off + p).toFixed(1) + "px)";
+      }
+      b.style.webkitMaskImage = m; b.style.maskImage = m;
+    }
+    nums.forEach(function (b) { b.classList.add("ink-b"); mask(b, 0); });
+    labels.forEach(function (l) { l.classList.add("ink-hide"); });
+    var quill = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    quill.setAttribute("class", "ink-quill"); quill.setAttribute("viewBox", "0 0 80 100");
+    quill.setAttribute("aria-hidden", "true"); quill.innerHTML = INK_QUILL;
+    strip.appendChild(quill);
+
+    function finish() {
+      cancelAnimationFrame(raf);
+      quill.remove();
+      nums.forEach(function (b) { mask(b, null); });
+      labels.forEach(function (l) { l.classList.remove("ink-hide"); l.classList.add("ink-show"); });
+      inkHold = false;
+      setTimeout(function () {
+        nums.forEach(function (b) { b.classList.remove("ink-b", "ink-wet"); });
+        labels.forEach(function (l) { l.classList.remove("ink-show"); });
+      }, 700);
+    }
+    function ease(t) { return t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; }
+    function play() {
+      if (!strip.isConnected) { finish(); return; }
+      var box = strip.getBoundingClientRect();
+      var items = nums.map(function (b, i) { return { b: b, l: labels[i], w: textBox(b).width + FE, done: false }; });
+      function geo(it) {   // re-read each frame: the live counters can change a value's width mid-write
+        var r = textBox(it.b);
+        it.x = r.left - box.left; it.y = r.top - box.top + r.height * .74; it.w = r.width + FE;
+      }
+      var sumW = items.reduce(function (a, it) { return a + it.w; }, 0);
+      var t = 50, HOP = 55;
+      items.forEach(function (it, i) {
+        it.t0 = t; it.t1 = t + Math.max(100, 540 * it.w / sumW);
+        t = it.t1 + (i < items.length - 1 ? HOP : 0);
+      });
+      var tEnd = t, tFlick = 140, total = tEnd + 200, start = performance.now();
+      function quillAt(x, y, o, rot) {
+        quill.style.opacity = o;
+        quill.style.transform = "translate(" + (x - 6.1).toFixed(1) + "px," + (y - 74.4).toFixed(1) + "px) rotate(" + (rot || 0).toFixed(1) + "deg)";
+      }
+      function frame(now) {
+        if (!strip.isConnected) { finish(); return; }   // an edit re-render replaced the strip
+        box = strip.getBoundingClientRect();
+        var el = now - start;
+        items.forEach(function (it) {
+          geo(it);
+          var k = Math.min(1, Math.max(0, (el - it.t0) / (it.t1 - it.t0)));
+          if (!it.done) mask(it.b, ease(k) * it.w);
+          if (k >= 1 && !it.done) {
+            it.done = true; mask(it.b, null); it.b.classList.add("ink-wet");
+            setTimeout(function () { it.b.classList.remove("ink-wet"); }, 60);
+            if (it.l) { it.l.classList.remove("ink-hide"); it.l.classList.add("ink-show"); }
+          }
+        });
+        // The quill: lead-in, write, hop to the next column, flick away.
+        var first = items[0], last = items[items.length - 1];
+        if (el < first.t0) quillAt(first.x, first.y - 10 * (1 - el / first.t0), el / first.t0, -6);
+        else if (el <= tEnd) {
+          for (var i = 0; i < items.length; i++) {
+            var it = items[i];
+            if (el <= it.t1) {
+              var p = ease(Math.min(1, Math.max(0, (el - it.t0) / (it.t1 - it.t0)))) * (it.w - FE);
+              quillAt(it.x + p, it.y + Math.sin(p * .42) * 5 - 3, 1, Math.sin(p * .21) * 6);
+              break;
+            }
+            var nx = items[i + 1];
+            if (nx && el < nx.t0) {
+              var h = (el - it.t1) / (nx.t0 - it.t1), hx = ease(h), ex = it.x + it.w - FE;
+              quillAt(ex + (nx.x - ex) * hx, it.y + (nx.y - it.y) * hx - Math.sin(h * Math.PI) * 22, 1, -10);
+              break;
+            }
+          }
+        } else if (el < tEnd + tFlick) {
+          var f = (el - tEnd) / tFlick;
+          quillAt(last.x + last.w - FE + f * 34, last.y - f * 36, 1 - f, -18);
+        } else quill.style.opacity = 0;
+        if (el < total + 20) raf = requestAnimationFrame(frame); else finish();
+      }
+      raf = requestAnimationFrame(frame);
+    }
+    function whenClear() {   // wait out the startup intro; start as it fades
+      var intro = document.getElementById("intro");
+      if (intro && !intro.hidden && !intro.classList.contains("leaving")) { setTimeout(whenClear, 120); return; }
+      play();
+    }
+    var io = new IntersectionObserver(function (entries) {
+      if (!entries.some(function (e) { return e.isIntersecting; })) return;
+      io.disconnect(); whenClear();
+    }, { threshold: 0.3 });   // phones and short screens: it waits below the fold until scrolled to
+    io.observe(strip);
+  }
+
   // Ease-out count-up so the number visibly "counts" on reveal, landing on the true value.
   function countUp(elm, target, fmt) {
     var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduce || !target || target < 1) { elm.textContent = fmt(target); return; }
+    // While the quill writes the strip, a value lands as plain text - never a spinning count under the pen.
+    if (reduce || inkHold || !target || target < 1) { elm.textContent = fmt(target); return; }
     var dur = 1200, t0 = performance.now();
     (function step(t) {
       var p = Math.min(1, (t - t0) / dur);
@@ -2744,7 +2867,9 @@
   applyTheme(savedTheme || App.content.meta.defaultTheme || "light");
   applyAccent(App.content.meta.accent || "#E8A200");
   renderBound(App.content);
+  inkHold = inkWanted();   // before the stats render, so the hours counter lands as text under the quill
   renderHeroStats(App.content);
+  if (inkHold) heroInk();
   // These values are already presented; late motion wiring must not reset them.
   $all("#hero-stats b").forEach(function (node) { node.setAttribute("data-counter-ready", ""); });
   renderHeroPhoto(App.content);

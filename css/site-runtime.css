@@ -7835,6 +7835,51 @@ body.night footer.footer-stone,body.night footer.footer-stone .footer-mark { col
  .footer-top { width:200px; font-size:.95rem; }
 }
 
+/* CR051 the last lamp + Suu's farewell (js/world.js footerFarewell).
+   The lamp is the valley's 14-frame switch-on strip (frame 0 dark, frame 13 lit)
+   at 54/99 scale, standing at the foot of the right-hand ivy (sized and placed so
+   it clears the "Back to top" plaque at every width 901-1920). Its glow may reach
+   past the footer's right edge, so the footer clips sideways only. */
+footer.footer-stone { overflow-x: clip; }
+.footer-lamp { position: absolute; right: clamp(20px, 3vw, 48px); bottom: 6px; width: 54px; height: 105px; pointer-events: none; background: url('../assets/world/sprites/lamp.webp') 0 0 / 756px 105px no-repeat; }
+.footer-lamp-glow { position: absolute; left: 50%; top: 24%; width: 166px; height: 166px; margin: -83px 0 0 -83px; border-radius: 50%; background: radial-gradient(circle, rgba(255,214,130,.42) 0%, rgba(255,200,110,.16) 38%, transparent 68%); opacity: 0; transition: opacity .7s ease-out; mix-blend-mode: screen; }
+.footer-lamp-pool { position: absolute; left: 50%; bottom: -6px; width: 260px; height: 48px; margin-left: -165px; border-radius: 50%; background: radial-gradient(ellipse at center, rgba(255,205,120,.30), transparent 70%); opacity: 0; transition: opacity .9s ease-out; mix-blend-mode: screen; }
+.footer-lamp.lit .footer-lamp-glow, .footer-lamp.lit .footer-lamp-pool { opacity: 1; }
+.footer-lamp.lit .footer-lamp-glow { animation: footerLampFlicker 3.2s ease-in-out infinite; }
+@keyframes footerLampFlicker { 0%, 100% { transform: scale(1); } 40% { transform: scale(1.04); } 70% { transform: scale(.98); } }
+/* Phones stack the footer; room below the plaque keeps the lamp clear of it. */
+@media (max-width: 900px) { footer.footer-stone { padding-bottom: 124px; } }
+
+/* Suu's farewell poses on the scroll companion (#sprite). */
+#sprite svg * { transform-box: view-box; }
+#sprite .suu-body { transform-origin: 32px 56px; transition: transform .32s cubic-bezier(.3,.7,.3,1); }
+#sprite .suu-legs { transform-origin: 32px 59px; transition: transform .32s cubic-bezier(.3,.7,.3,1); }
+#sprite.fw-sit .suu-body { transform: translateY(5px) scale(1.04, .95); }
+#sprite.fw-sit .suu-legs { transform: scaleY(.28); }
+#sprite .suu-lantern { transform-origin: 52px 34px; transition: transform .26s ease-in-out; }
+#sprite.fw-raise .suu-lantern { transform: rotate(-38deg) translate(2px, -2px); }
+#sprite .suu-arm { transform-origin: 13px 38px; transform: rotate(30deg); transition: opacity .16s, transform .22s; }
+#sprite.fw-wave .suu-arm { opacity: 1; transform: rotate(0deg); animation: footerSuuWave .33s ease-in-out 3 alternate; }
+@keyframes footerSuuWave { from { transform: rotate(-24deg); } to { transform: rotate(18deg); } }
+#sprite .suu-eye { transform-origin: center; transform-box: fill-box; }
+#sprite.fw-blink .suu-eye { animation: footerSuuBlink .18s ease-in-out 1; }
+@keyframes footerSuuBlink { 50% { transform: scaleY(.1); } }
+.footer-spark { position: fixed; left: 0; top: 0; z-index: 56; width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px; border-radius: 50%; background: #fff3c4; box-shadow: 0 0 8px 3px #ffd77a, 0 0 18px 6px #ffc65a66; opacity: 0; pointer-events: none; }
+
+/* Reduced motion: no walk and no switch-on. The lamp is simply lit, and a still
+   Suu sits beside it with a hand raised (the scroll companion is not built). */
+.footer-suu { position: absolute; bottom: 4px; width: 46px; height: 46px; pointer-events: none; line-height: 0; filter: drop-shadow(0 3px 3px rgba(10,8,4,.3)); }
+.footer-suu svg { width: 100%; height: 100%; overflow: visible; }
+.footer-suu svg * { transform-box: view-box; }
+.footer-suu .suu-body { transform: translateY(5px) scale(1.04, .95); transform-origin: 32px 56px; }
+.footer-suu .suu-legs { transform: scaleY(.28); transform-origin: 32px 59px; }
+.footer-suu .suu-arm { opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  .footer-lamp { background-position: -702px 0; }
+  .footer-lamp .footer-lamp-glow, .footer-lamp .footer-lamp-pool { opacity: 1; transition: none; }
+  .footer-lamp.lit .footer-lamp-glow { animation: none; }
+}
+
 /* Source: css/castle-farewell.css */
 /* The image and links share a proportional stage: never crop this painting. */
 #castle.castle-farewell { margin:4rem 0 0; position:relative; background:#081a29; isolation:isolate; scroll-margin-top:72px; }
@@ -8706,6 +8751,16 @@ html[data-theme="dark"] #top .hero-stats .stat span {
   #top .hero-stats .stat:nth-child(even) { border-left-color: #cbb995; }
   #top .hero-stats .stat:nth-child(n+3) { border-top-color: #cbb995; }
 }
+
+/* CR051 ink stats (js/app.js heroInk): a quill writes each number, the ink lands
+   dark and wet and dries to the normal colour, and each label fades in after its
+   number. Reduced motion never adds these classes. */
+#top .hero-stats .stat b.ink-b { transition: color .52s ease-out, text-shadow .52s ease-out; }
+html:not([data-theme="dark"]) #top .hero-stats .stat b.ink-wet { color: #0c1609; text-shadow: 0 0 .6px #0c1609; transition: none; }
+html[data-theme="dark"] #top .hero-stats .stat b.ink-wet { color: #fff; text-shadow: 0 0 6px #ffe7b0aa; transition: none; }
+#top .hero-stats .stat span.ink-hide { opacity: 0; transform: translateY(4px); }
+#top .hero-stats .stat span.ink-show { transition: opacity .2s ease-out, transform .2s ease-out; }
+#top .hero-stats .ink-quill { position: absolute; left: 0; top: 0; width: 61px; height: 76px; pointer-events: none; opacity: 0; z-index: 3; transform-origin: 6.1px 74.4px; }
 
 /* Source: css/full-dark-b.css */
 /* Full Dark B. Night paintings and opaque navy reading grounds; light remains

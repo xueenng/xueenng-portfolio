@@ -317,17 +317,7 @@
     sprite.id = "sprite";
     sprite.setAttribute("aria-hidden", "true");
     sprite.title = "Suu, the valley spirit";
-    sprite.innerHTML =
-      '<svg viewBox="0 0 64 64" width="46" height="46">' +
-      '<g class="suu-legs"><rect x="24" y="50" width="4" height="9" rx="2" fill="#221d16"/><rect x="36" y="50" width="4" height="9" rx="2" fill="#221d16"/></g>' +
-      '<path d="M32 8 C14 8 8 24 10 36 C12 50 20 55 32 55 C44 55 52 50 54 36 C56 24 50 8 32 8 Z" fill="#2a251d"/>' +
-      '<path d="M32 8 C 30 4 34 2 33 6 M22 11 C 19 7 24 5 23 9 M42 11 C 45 7 40 5 41 9" stroke="#2a251d" stroke-width="2.4" fill="none" stroke-linecap="round"/>' +
-      '<circle cx="24" cy="30" r="6.5" fill="#fffdf4"/><circle cx="40" cy="30" r="6.5" fill="#fffdf4"/>' +
-      '<circle class="suu-eye" cx="25.5" cy="31" r="2.6" fill="#17130d"/><circle class="suu-eye" cx="41.5" cy="31" r="2.6" fill="#17130d"/>' +
-      '<g class="suu-lantern" opacity="0"><path d="M52 34 L58 30" stroke="#4a3d28" stroke-width="2" stroke-linecap="round"/>' +
-      '<rect x="55" y="30" width="7" height="9" rx="2.5" fill="#ffd98a" stroke="#4a3d28" stroke-width="1.4"/>' +
-      '<circle cx="58.5" cy="34.5" r="7" fill="rgba(255,222,140,.35)"/></g>' +
-      "</svg>";
+    sprite.innerHTML = suuFarewellSVG(46);
     document.body.appendChild(sprite);
 
     // Suu hops when you greet a project card
@@ -346,10 +336,13 @@
     // while the reading lantern is on, Suu carries it beside the cursor;
     // otherwise Suu walks the bottom of the valley with the scroll
     var carrying = lanternOn && mlTX > -500;
-    spriteTargetX = carrying ? clamp(mlTX - 62, spriteInset, Math.max(spriteInset, window.innerWidth - spriteSize - spriteInset)) : 24 + scrollPar * (window.innerWidth * 0.82);
+    var farewell = footerFarewell(carrying);   // at the stone footer Suu heads for the last lamp
+    spriteTargetX = farewell !== null ? farewell
+      : carrying ? clamp(mlTX - 62, spriteInset, Math.max(spriteInset, window.innerWidth - spriteSize - spriteInset)) : 24 + scrollPar * (window.innerWidth * 0.82);
     var d = spriteTargetX - spriteX;
     spriteX += d * (carrying ? 0.09 : 0.045);
     if (Math.abs(d) > (carrying ? 40 : 2)) faceRight = d > 0;
+    if (farewell !== null && fw.phase !== "walk") { faceRight = true; hopUntil = 0; }
     var tyT = carrying ? (mlTY + 36 - (window.innerHeight - 4)) : 0;
     spriteY += (tyT - spriteY) * 0.09;
     var walk = Math.min(Math.abs(d), 14);
@@ -363,7 +356,130 @@
     }
     sprite.style.transform = "translate(" + drawX + "px," + drawY + "px) scaleX(" + (faceRight ? 1 : -1) + ")";
     var lantern = sprite.querySelector(".suu-lantern");
-    if (lantern) lantern.setAttribute("opacity", lanternOn ? "1" : clamp((tCur - 0.72) / 0.18, 0, 1).toFixed(2));
+    if (lantern) lantern.setAttribute("opacity", lanternOn || fw.phase !== "track" ? "1" : clamp((tCur - 0.72) / 0.18, 0, 1).toFixed(2));
+  }
+
+  /* ---------- the last lamp: Suu's farewell at the stone footer (CR051) ----------
+     The first time the footer is fully in view, Suu walks to the lamp at the foot
+     of the right-hand ivy, lifts its lantern, a spark jumps across and the lamp
+     switches on; then Suu sits and waves three times, blinking now and then.
+     Scroll back up and Suu stands and walks on - the lamp stays lit, so the next
+     arrival is only sit-and-wave. Reduced motion builds no walker: the lamp is lit
+     by CSS and a still Suu sits beside it (buildFooterSuu). Ported from
+     prototypes/hero-ink-footer-review. */
+  function suuFarewellSVG(size) {
+    return '<svg viewBox="0 0 64 64" width="' + size + '" height="' + size + '">' +
+      '<g class="suu-legs"><rect x="24" y="50" width="4" height="9" rx="2" fill="#221d16"/><rect x="36" y="50" width="4" height="9" rx="2" fill="#221d16"/></g>' +
+      '<g class="suu-body">' +
+      '<path d="M32 8 C14 8 8 24 10 36 C12 50 20 55 32 55 C44 55 52 50 54 36 C56 24 50 8 32 8 Z" fill="#2a251d"/>' +
+      '<path d="M32 8 C 30 4 34 2 33 6 M22 11 C 19 7 24 5 23 9 M42 11 C 45 7 40 5 41 9" stroke="#2a251d" stroke-width="2.4" fill="none" stroke-linecap="round"/>' +
+      '<circle cx="24" cy="30" r="6.5" fill="#fffdf4"/><circle cx="40" cy="30" r="6.5" fill="#fffdf4"/>' +
+      '<circle class="suu-eye" cx="25.5" cy="31" r="2.6" fill="#17130d"/><circle class="suu-eye" cx="41.5" cy="31" r="2.6" fill="#17130d"/>' +
+      '<g class="suu-arm" opacity="0"><path d="M13 38 C 5 35 0 27 1 19" stroke="#2a251d" stroke-width="5" stroke-linecap="round" fill="none"/><circle cx="1" cy="17.5" r="4.2" fill="#2a251d"/></g>' +
+      '<g class="suu-lantern" opacity="0"><path d="M52 34 L58 30" stroke="#4a3d28" stroke-width="2" stroke-linecap="round"/>' +
+      '<rect x="55" y="30" width="7" height="9" rx="2.5" fill="#ffd98a" stroke="#4a3d28" stroke-width="1.4"/>' +
+      '<circle cx="58.5" cy="34.5" r="7" fill="rgba(255,222,140,.35)"/></g>' +
+      "</g></svg>";
+  }
+  var fw = { phase: "track", lit: false, token: 0, blink: 0, spark: null };
+  var LAMP_LIT_FRAME = 13, LAMP_FRAME_W = 54;   // footer-stone.css draws the strip at 54px a frame
+  function setLampFrame(lamp, f) { lamp.style.backgroundPosition = (-f * LAMP_FRAME_W) + "px 0"; }
+  function footerSeen(footer) {
+    var r = footer.getBoundingClientRect(), vh = window.innerHeight;
+    var vis = Math.min(r.bottom, vh) - Math.max(r.top, 0);
+    return Math.max(0, vis) / Math.max(1, Math.min(r.height, vh));
+  }
+  function fwStandUp() {
+    fw.token++;
+    clearInterval(fw.blink);
+    sprite.classList.remove("fw-raise", "fw-sit", "fw-wave", "fw-blink");
+    if (fw.spark) fw.spark.style.opacity = 0;
+    var lamp = document.getElementById("footer-lamp");
+    if (lamp && fw.lit) setLampFrame(lamp, LAMP_LIT_FRAME);   // an interrupted switch-on still ends lit
+    fw.phase = "track";
+  }
+  /* Returns the x Suu should head for while the farewell owns her, else null. */
+  function footerFarewell(carrying) {
+    var lamp = document.getElementById("footer-lamp");
+    if (!lamp) return null;
+    var touring = document.body.classList.contains("touring");
+    if (fw.phase === "track") {
+      // Cheap gate first: the footer can only be in full view at the very end of the page.
+      if (carrying || touring || scrollPar < 0.9 || footerSeen(lamp.parentNode) < 0.92) return null;
+      fw.phase = "walk";
+    } else if (carrying || touring || footerSeen(lamp.parentNode) < 0.6) {
+      fwStandUp();
+      return null;
+    }
+    var target = lamp.getBoundingClientRect().left - 40;
+    if (fw.phase === "walk" && Math.abs(target - spriteX) < 2.5) fwArrive(lamp);
+    return target;
+  }
+  function fwArrive(lamp) {
+    var my = ++fw.token, cls = sprite.classList;
+    fw.phase = "act";
+    function later(ms, fn) { setTimeout(function () { if (my === fw.token) fn(); }, ms); }
+    function tween(ms, fn, done) {
+      var t0 = performance.now();
+      (function step(now) {
+        if (my !== fw.token) return;
+        var k = Math.min(1, (now - t0) / ms); fn(k);
+        if (k < 1) requestAnimationFrame(step); else done();
+      })(t0);
+    }
+    function blink() { cls.add("fw-blink"); setTimeout(function () { cls.remove("fw-blink"); }, 200); }
+    function sitAndWave() {
+      cls.add("fw-sit");
+      later(360, function () {
+        cls.add("fw-wave");
+        later(1050, function () {
+          cls.remove("fw-wave");
+          blink();
+          fw.phase = "done";
+          fw.blink = setInterval(blink, 3200);
+        });
+      });
+    }
+    if (fw.lit) { sitAndWave(); return; }
+    cls.add("fw-raise");
+    later(280, function () {
+      if (!fw.spark) {
+        fw.spark = document.createElement("div");
+        fw.spark.className = "footer-spark";
+        fw.spark.setAttribute("aria-hidden", "true");
+        document.body.appendChild(fw.spark);
+      }
+      var s = sprite.getBoundingClientRect(), l = lamp.getBoundingClientRect();
+      var ax = s.left + s.width * 58.5 / 64, ay = s.top + s.height * 26 / 64;
+      var bx = l.left + l.width * 0.5, by = l.top + l.height * 0.24;
+      tween(320, function (k) {
+        fw.spark.style.opacity = k < 0.85 ? 1 : (1 - k) / 0.15;
+        fw.spark.style.transform = "translate(" + (ax + (bx - ax) * k).toFixed(1) + "px," +
+          (ay + (by - ay) * k - Math.sin(k * Math.PI) * 26).toFixed(1) + "px)";
+      }, function () {
+        fw.spark.style.opacity = 0;
+        lamp.classList.add("lit");
+        fw.lit = true;
+        tween(620, function (k) { setLampFrame(lamp, Math.min(LAMP_LIT_FRAME, Math.floor(k * 14))); }, function () {
+          cls.remove("fw-raise");
+          later(220, sitAndWave);
+        });
+      });
+    });
+  }
+  /* Reduced motion: no walker exists, so a still Suu sits by the (CSS-lit) lamp. */
+  function buildFooterSuu() {
+    var lamp = document.getElementById("footer-lamp");
+    if (!reduced || !lamp) return;
+    lamp.classList.add("lit");
+    var suu = document.createElement("div");
+    suu.className = "footer-suu";
+    suu.setAttribute("aria-hidden", "true");
+    suu.innerHTML = suuFarewellSVG(46);
+    suu.querySelector(".suu-lantern").setAttribute("opacity", "1");
+    suu.style.left = (lamp.offsetLeft - 40) + "px";
+    lamp.parentNode.insertBefore(suu, lamp);
+    window.addEventListener("resize", function () { suu.style.left = (lamp.offsetLeft - 40) + "px"; });
   }
 
   /* ---------- Suu's reading lantern (toggle: nav button or L key) ----------
@@ -501,6 +617,7 @@
 
     buildHeroScene();
     buildSprite();
+    buildFooterSuu();
     buildLantern();
     buildWeatherBtn();
 

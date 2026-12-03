@@ -58,3 +58,13 @@ html[data-theme="dark"] #top .hero-stats .stat span {
   #top .hero-stats .stat:nth-child(even) { border-left-color: #cbb995; }
   #top .hero-stats .stat:nth-child(n+3) { border-top-color: #cbb995; }
 }
+
+/* CR051 ink stats (js/app.js heroInk): a quill writes each number, the ink lands
+   dark and wet and dries to the normal colour, and each label fades in after its
+   number. Reduced motion never adds these classes. */
+#top .hero-stats .stat b.ink-b { transition: color .52s ease-out, text-shadow .52s ease-out; }
+html:not([data-theme="dark"]) #top .hero-stats .stat b.ink-wet { color: #0c1609; text-shadow: 0 0 .6px #0c1609; transition: none; }
+html[data-theme="dark"] #top .hero-stats .stat b.ink-wet { color: #fff; text-shadow: 0 0 6px #ffe7b0aa; transition: none; }
+#top .hero-stats .stat span.ink-hide { opacity: 0; transform: translateY(4px); }
+#top .hero-stats .stat span.ink-show { transition: opacity .2s ease-out, transform .2s ease-out; }
+#top .hero-stats .ink-quill { position: absolute; left: 0; top: 0; width: 61px; height: 76px; pointer-events: none; opacity: 0; z-index: 3; transform-origin: 6.1px 74.4px; }
