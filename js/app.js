@@ -83,6 +83,19 @@
             saved.achievements = JSON.parse(JSON.stringify(base.achievements));
             saved.achievementEras = JSON.parse(JSON.stringify(base.achievementEras));
           }
+          // CR052: the Selected work cards read featuredPresentation; a copy saved
+          // before then has none, so editing the card line would have nowhere to go.
+          if (Array.isArray(saved.projects)) {
+            saved.projects.forEach(function (p) {
+              var b = p && base.projects.filter(function (x) { return x.id === p.id; })[0];
+              if (b && b.featuredPresentation && !p.featuredPresentation) {
+                p.featuredPresentation = JSON.parse(JSON.stringify(b.featuredPresentation));
+              }
+            });
+          }
+          if (saved.sections && saved.sections.selected && ["These are not screenshots — run the adventures.", "The two projects that best show both sides - run them, do not just read them."].indexOf(saved.sections.selected.sub) !== -1) {
+            saved.sections.selected.sub = base.sections.selected.sub;
+          }
           if (saved.sections && !saved.sections.achievements && base.sections.achievements) {
             saved.sections.achievements = JSON.parse(JSON.stringify(base.sections.achievements));
           }
@@ -428,96 +441,28 @@
     box.appendChild(imp);
     return box;
   }
-  function stackRow(p, i) {
-    var stack = el("div", "feature-stack");
-    stack.setAttribute("data-pi", i);
-    p.stack.forEach(function (s, si) {
-      var t = el("span", "tag", s);
-      t.setAttribute("data-edit", "projects." + i + ".stack." + si);
-      stack.appendChild(t);
-    });
-    return stack;
-  }
-  function linksRow(p) {
-    var row = el("div", "proj-links");
-    (p.links || []).forEach(function (l) {
-      if (!l.url) return;
-      var a = document.createElement("a");
-      a.className = "tag proj-link";
-      a.textContent = l.label + " ↗";
-      a.href = l.url;
-      a.target = "_blank";
-      a.rel = "noopener";
-      row.appendChild(a);
-    });
-    // screenshots ride here as a blinking reel button instead of a tall grid
-    var shots = p.exhibit && p.exhibit.images;
-    if (shots && shots.length && window.PORTFOLIO_EXHIBITS && window.PORTFOLIO_EXHIBITS.filmstrip) {
-      var b = el("button", "tag film-btn", "🎞 " + shots.length + " screenshots");
-      b.title = "Open the filmstrip";
-      b.addEventListener("click", function () {
-        window.PORTFOLIO_EXHIBITS.filmstrip(shots, p.title, b);
-      });
-      row.appendChild(b);
-    }
-    return row.childNodes.length ? row : null;
-  }
-
-  /* ---------- featured work: two playable theatre stages ----------
-     The scene art belongs OUTSIDE the exhibit. PORTFOLIO_EXHIBITS remains the
-     sole owner of each mini-game, so the DO Rename tabs/flow and the Kellie
-     controls keep their exact DOM and event handlers. */
+  /* ---------- Selected work: show, then invite (CR052) ----------
+     One painted wall, one short card per featured project: a self-playing
+     proof (js/proofs.js), a title, one line and one button. The full
+     machines live one click away in the work room (desktop) or the written
+     story (phones). Facts cut from the card stay in the written story. */
   function featurePresentation(p) {
     var defaults = {
       "vr-escape-room": {
         scene: "castle",
-        facts: ["3 original VR chapters", "25 system tests recorded as passed", "Original gameplay available"],
-        action: "Play the castle teaser",
-        status: "Adventure Status: Ready"
+        line: "A VR escape room inside a real Malaysian heritage site, built solo from Blender to Unity."
       },
       "do-pipeline": {
         scene: "mill",
-        facts: ["29 OCR fields read", "4 business rules applied", "Explicit outcomes and exception review"],
-        action: "Explore the story",
-        status: "Story Status: Live",
-        showStack: false
+        line: "From anonymous scans to verified, correctly filed delivery orders."
       }
     };
-    var value = p.featuredPresentation || defaults[p.id] || {};
+    var base = defaults[p.id] || {};
+    var value = p.featuredPresentation || {};
     return {
-      scene: value.scene || "mill",
-      facts: value.facts || [p.period || "", p.subtitle || "", p.impact || ""],
-      action: value.action || "Explore the story",
-      status: value.status || ((p.status === "LIVE" ? "Story Status: Live" : "Status: " + (p.status || ""))),
-      plaque: value.plaque || "",
-      showStack: p.id === "vr-escape-room" ? false : value.showStack !== false
+      scene: value.scene || base.scene || "mill",
+      line: value.line || base.line || p.subtitle || ""
     };
-  }
-
-  function featureFacts(p, i, presentation) {
-    var list = el("ul", "ft-facts");
-    presentation.facts.slice(0, 3).forEach(function (fact, factIndex) {
-      var item = el("li", null, fact);
-      if (p.featuredPresentation && p.featuredPresentation.facts) {
-        item.setAttribute("data-edit", "projects." + i + ".featuredPresentation.facts." + factIndex);
-      }
-      list.appendChild(item);
-    });
-    return list;
-  }
-
-  function featureStoryAction(p, presentation) {
-    var b = el("button", "ft-story", presentation.action + "  →");
-    b.type = "button";
-    b.addEventListener("click", function () {
-      if (window.PORTFOLIO_PROJ_SCROLL && window.PORTFOLIO_PROJ_SCROLL.open) {
-        window.PORTFOLIO_PROJ_SCROLL.open(p);
-        return;
-      }
-      var target = document.getElementById("projects");
-      if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
-    });
-    return b;
   }
 
   /* ---------- DO Rename scene layout ----------
@@ -562,7 +507,10 @@
   }
   DO_LAYOUT_TARGETS.forEach(registerDoLayoutTarget);
   function doLayoutScene() {
-    return document.querySelector('.ft-scene[data-project="do-pipeline"]');
+    /* CR052: the workbench lives in the work room; the Selected work card
+       keeps the data-project hook for the tour. */
+    return document.querySelector('#work-room .ft-scene[data-room-project="do-pipeline"]') ||
+           document.querySelector('.ft-scene[data-project="do-pipeline"]');
   }
   function doRenameTargets(scene) {
     var targets = DO_LAYOUT_TARGETS.slice();
@@ -656,91 +604,200 @@
     });
   }
 
+  var SW_SUU = '<svg viewBox="0 0 64 64" aria-hidden="true"><rect x="24" y="50" width="4" height="9" rx="2" fill="#221d16"/><rect x="36" y="50" width="4" height="9" rx="2" fill="#221d16"/>' +
+    '<path d="M32 8 C14 8 8 24 10 36 C12 50 20 55 32 55 C44 55 52 50 54 36 C56 24 50 8 32 8 Z" fill="#2a251d"/>' +
+    '<path d="M32 8 C 30 4 34 2 33 6 M22 11 C 19 7 24 5 23 9 M42 11 C 45 7 40 5 41 9" stroke="#2a251d" stroke-width="2.4" fill="none" stroke-linecap="round"/>' +
+    '<circle cx="24" cy="30" r="6.5" fill="#fffdf4"/><circle cx="40" cy="30" r="6.5" fill="#fffdf4"/>' +
+    '<circle cx="25.5" cy="31" r="2.6" fill="#17130d"/><circle cx="41.5" cy="31" r="2.6" fill="#17130d"/></svg>';
+  var swPinned = {};      // project id -> true once Suu has pinned it this page load
+  var sw = null;          // live state of the rendered section (observers, proofs)
+
+  function swReduced() { return window.matchMedia("(prefers-reduced-motion: reduce)").matches; }
+  /* Where the project's machine really runs: the castle on any fine-pointer
+     window over 760px, the DO workbench from 1100px (exhibits.js stands it
+     down below that). Elsewhere the button opens the written story. */
+  function swDesk(id) {
+    if (window.innerWidth <= 760 || window.matchMedia("(pointer: coarse)").matches) return false;
+    return id !== "do-pipeline" || window.innerWidth > 1099;
+  }
+  function swStacked() { return window.matchMedia("(max-width: 760px)").matches; }
+
+  function swTeardown() {
+    if (!sw) return;
+    sw.observers.forEach(function (o) { o.disconnect(); });
+    sw.timers.forEach(clearTimeout);
+    sw.queries.forEach(function (q) { q.mq.removeEventListener ? q.mq.removeEventListener("change", q.fn) : q.mq.removeListener(q.fn); });
+    sw.cards.forEach(function (c) { if (c.proof) c.proof.destroy(); });
+    sw = null;
+  }
+
+  /* One strong movement at a time. Stacked cards (phones): the card most in
+     view (at least half) plays. Side by side: the cards take turns, one loop
+     plus its hold each, skipping a card that is out of view. Nothing plays
+     in edit mode, under reduced motion, or before a card's entrance ends. */
+  function swEligible(c) {
+    return c.proof && c.ratio >= 0.5 && c.ready;
+  }
+  function swStop(c) {
+    if (!c || !c.proof) return;
+    c.proof.stop();
+    c.proof.showResult();
+  }
+  function swSchedule() {
+    if (!sw) return;
+    var still = document.body.classList.contains("editing") || swReduced() ||
+                !!document.getElementById("work-room") || !!document.getElementById("hall-overlay");
+    var want = null;
+    if (!still) {
+      if (swStacked()) {
+        sw.cards.forEach(function (c) { if (swEligible(c) && (!want || c.ratio > want.ratio)) want = c; });
+      } else if (sw.active && swEligible(sw.active)) {
+        want = sw.active;
+      } else {
+        want = swNext(sw.active);
+      }
+    }
+    if (want !== sw.active) {
+      swStop(sw.active);
+      sw.active = want;
+      if (want) want.proof.play();
+    }
+    sw.wall.classList.toggle("sw-calm", !!sw.active);
+  }
+  function swNext(after) {
+    var n = sw.cards.length, start = after ? sw.cards.indexOf(after) + 1 : 0;
+    for (var k = 0; k < n; k++) {
+      var c = sw.cards[(start + k) % n];
+      if (swEligible(c)) return c;
+    }
+    return null;
+  }
+  function swCycle(card) {
+    // a full loop ended: side by side, hand the turn to the next card in view
+    if (!sw || sw.active !== card || swStacked()) return;
+    var next = swNext(card);
+    if (next && next !== card) {
+      swStop(card);
+      sw.active = next;
+      next.proof.play();
+    }
+  }
+
+  function swEntrance(c) {
+    if (swPinned[c.id] || !sw) return;
+    swPinned[c.id] = true;
+    var card = c.node;
+    card.classList.remove("sw-await");
+    card.classList.add("sw-pinned");
+    var suu = el("div", "sw-suu");
+    suu.innerHTML = SW_SUU;
+    card.appendChild(suu);
+    sw.timers.push(setTimeout(function () { suu.remove(); }, 1500));
+    sw.timers.push(setTimeout(function () { c.ready = true; swSchedule(); }, 1000));
+  }
+
+  function swButton(p, scene) {
+    var b = el("button", "sw-try");
+    b.type = "button";
+    function label() { b.textContent = swDesk(p.id) ? "Try it yourself" : "See how it works"; }
+    label();
+    b.addEventListener("click", function () {
+      if (document.body.classList.contains("editing")) return;
+      if (swDesk(p.id)) { openWorkRoom(p, b); return; }
+      var reader = window.PORTFOLIO_PROJ_SCROLL;
+      if (!reader || !reader.open) return;
+      reader.open(p);
+      if (scene === "castle" && reader.page) reader.page(2);
+    });
+    return { node: b, relabel: label };
+  }
+
   function renderFeatures(content) {
     var wrap = $("#features");
+    swTeardown();
     wrap.innerHTML = "";
-    content.projects.forEach(function (p, i) {
-      if (!p.featured) return;
-      var presentation = featurePresentation(p);
-      var scene = el("article", "ft-scene ft-scene--" + presentation.scene + " reveal");
-      scene.setAttribute("data-project", p.id);
+    var wall = el("div", "sw-wall");
+    var life = el("div", "sw-life");
+    life.setAttribute("aria-hidden", "true");
+    life.appendChild(el("div", "sw-lamp"));
+    life.appendChild(el("div", "sw-leaf"));
+    wall.appendChild(life);
+    var grid = el("div", "sw-cards");
+    wall.appendChild(grid);
+    wrap.appendChild(wall);
+    var reduced = swReduced();
+    var editing = document.body.classList.contains("editing");
+    sw = { wall: wall, cards: [], active: null, observers: [], timers: [], queries: [] };
+    var buttons = [];
 
-      var brief = el("aside", "ft-brief");
-      brief.appendChild(el("p", "f-cat", (CATEGORY_LABELS[p.category] || p.category) + " · " + (p.year || "")));
+    // By day, then by night: work systems first, as the tour tells it.
+    var featured = [];
+    content.projects.forEach(function (p, i) { if (p.featured) featured.push({ p: p, i: i }); });
+    featured.sort(function (a, b) {
+      return ((a.p.category === "work" ? 0 : 1) - (b.p.category === "work" ? 0 : 1)) || a.i - b.i;
+    });
+    featured.forEach(function (f) {
+      var p = f.p, i = f.i;
+      var presentation = featurePresentation(p);
+      var card = el("article", "ft-scene sw-card");
+      card.setAttribute("data-project", p.id);
+      var pin = el("span", "sw-pin");
+      pin.setAttribute("aria-hidden", "true");
+      card.appendChild(pin);
+      var host = el("div", "sw-proof");
+      card.appendChild(host);
+      card.appendChild(el("p", "sw-eyebrow", (CATEGORY_LABELS[p.category] || p.category) +
+        (p.year ? " · " + p.year : "") + (p.status === "LIVE" ? " · Live" : "")));
       var h3 = el("h3", null, p.title);
       h3.id = "ft-title-" + p.id;
       h3.setAttribute("data-edit", "projects." + i + ".title");
-      scene.setAttribute("aria-labelledby", h3.id);
-      brief.appendChild(h3);
-      brief.appendChild(el("span", "badge " + p.status, p.status));
-      var pill = el("span", "ft-status");
-      pill.appendChild(el("i"));
-      pill.appendChild(document.createTextNode(presentation.status));
-      brief.appendChild(pill);
-      var sub = el("p", "f-sub", p.subtitle);
-      sub.setAttribute("data-edit", "projects." + i + ".subtitle");
-      brief.appendChild(sub);
-      brief.appendChild(featureFacts(p, i, presentation));
-      if (presentation.showStack) brief.appendChild(stackRow(p, i));
-      var links = linksRow(p);
-      if (links && presentation.scene === "castle" && window.innerWidth > 760 &&
-          !window.matchMedia("(pointer: coarse)").matches) {
-        var destination = links.querySelector('a[href="kellie.html"]');
-        if (destination) {
-          var play = el("button", "ft-story", "Play the castle teaser →");
-          play.type = "button";
-          play.onclick = function () {
-            var begin = function () {
-              if (!scene.isConnected) return;
-              var box = scene.querySelector(".cx-host");
-              if (box && box.castleExperience) box.castleExperience.start();
-              stage.scrollIntoView({ block: "center", behavior: "smooth" });
-            };
-            if (window.DEMOS_READY) window.DEMOS_READY.then(begin);
-            else begin();
-          };
-          destination.replaceWith(play);
-        }
-      }
-      if (links && presentation.scene === "castle") {
-        var fallbackLink = links.querySelector('a[href="kellie.html"]');
-        if (fallbackLink) {
-          fallbackLink.href = "kellie.html?v=castle-fyp-v2.4";
-          if (window.innerWidth <= 760 || window.matchMedia("(pointer: coarse)").matches) {
-            fallbackLink.textContent = "Explore the Castle project page ↗";
-          }
-        }
-      }
-      if (presentation.scene === "castle") {
-        var writtenStory = el("button", "ft-story ft-written-story", "Read project story \u2192");
-        writtenStory.type = "button";
-        writtenStory.addEventListener("click", function () {
-          var reader = window.PORTFOLIO_PROJ_SCROLL;
-          if (reader && reader.open && reader.page) {
-            writtenStory.focus({ preventScroll: true });
-            reader.open(p);
-            reader.page(2);
-          }
-        });
-        brief.appendChild(writtenStory);
-      }
-      if (links) brief.appendChild(links);
-      else brief.appendChild(featureStoryAction(p, presentation));
-      scene.appendChild(brief);
+      card.setAttribute("aria-labelledby", h3.id);
+      card.appendChild(h3);
+      var line = el("p", "sw-line", presentation.line);
+      line.setAttribute("data-edit", "projects." + i + ".featuredPresentation.line");
+      card.appendChild(line);
+      var button = swButton(p, presentation.scene);
+      buttons.push(button);
+      card.appendChild(button.node);
+      grid.appendChild(card);
 
-      var stage = el("div", "ft-stage ft-stage--" + presentation.scene);
-      var scenery = el("div", "ft-scenery");
-      scenery.setAttribute("aria-hidden", "true");
-      stage.appendChild(scenery);
-      var exhibit = el("div", "feature-exhibit");
-      stage.appendChild(exhibit);
-      /* exhibits.js chooses the DO scene's semantic order from its exact
-         responsive mount mode. Attach the stage before invoking it so that
-         lifecycle can move a real sibling rather than an orphaned fragment. */
-      scene.appendChild(stage);
-      window.PORTFOLIO_EXHIBITS.render(exhibit, p);
-      wrap.appendChild(scene);
-      if (p.id === "do-pipeline") watchDoRenameLayout(scene);
+      var entry = { id: p.id, node: card, ratio: 0, ready: reduced || editing || !!swPinned[p.id], proof: null };
+      entry.proof = window.PORTFOLIO_PROOFS ? window.PORTFOLIO_PROOFS.mount(host, p.id, {
+        onCycle: function () { swCycle(entry); }
+      }) : null;
+      if (!entry.ready && "IntersectionObserver" in window) card.classList.add("sw-await");
+      else entry.ready = true;
+      sw.cards.push(entry);
+    });
+
+    if (!("IntersectionObserver" in window)) return;
+    var cardIO = new IntersectionObserver(function (records) {
+      records.forEach(function (r) {
+        var c = sw && sw.cards.filter(function (x) { return x.node === r.target; })[0];
+        if (!c) return;
+        c.ratio = r.isIntersecting ? r.intersectionRatio : 0;
+        if (c.ratio >= 0.33 && !c.ready && !document.body.classList.contains("editing")) swEntrance(c);
+      });
+      swSchedule();
+    }, { threshold: [0, 0.25, 0.33, 0.5, 0.75, 1] });
+    sw.cards.forEach(function (c) { cardIO.observe(c.node); });
+    var lifeIO = new IntersectionObserver(function (records) {
+      wall.classList.toggle("sw-live", records[records.length - 1].isIntersecting);
+    });
+    lifeIO.observe($("#selected") || wall);
+    var editMO = new MutationObserver(function () {
+      if (document.body.classList.contains("editing")) {
+        sw.cards.forEach(function (c) { c.node.classList.remove("sw-await"); c.ready = true; });
+      }
+      swSchedule();
+    });
+    editMO.observe(document.body, { attributes: true, attributeFilter: ["class"] });
+    sw.observers.push(cardIO, lifeIO, editMO);
+    [window.matchMedia("(max-width: 760px)"), window.matchMedia("(max-width: 1099px)"), window.matchMedia("(pointer: coarse)"),
+     window.matchMedia("(prefers-reduced-motion: reduce)")].forEach(function (mq) {
+      var fn = function () { buttons.forEach(function (b) { b.relabel(); }); swSchedule(); };
+      if (mq.addEventListener) mq.addEventListener("change", fn); else mq.addListener(fn);
+      sw.queries.push({ mq: mq, fn: fn });
     });
   }
 
@@ -2226,6 +2283,7 @@
     document.body.appendChild(ov);
     document.body.style.overflow = "hidden";
     hallRoom = { ov: ov, stage: stage, content: content };
+    swSchedule();
     hallPage = 0;                      // every entrance starts at the first page
 
     hallBurst = true;
@@ -2252,6 +2310,116 @@
     back.focus();
   }
 
+  /* ---------- the work room (CR052) ----------
+     "Try it yourself" on Selected work opens the project's full machine in a
+     full-screen room, the pattern the Hall already uses: an overlay on <body>,
+     page scroll locked, #try-<id> in the address bar, LAYERED Esc (a dialog
+     inside the machine closes first) and the browser's Back closes the room.
+     The machines mount exactly as they did on the page, inside the same
+     ft-scene/ft-stage frame so their painted wall and tuned layout come along. */
+  var workRoom = null, workRoomInnerOpen = false;
+
+  function workRoomDialogOpen() {
+    if (!workRoom) return false;
+    return [].some.call(workRoom.ov.querySelectorAll('dialog[open], [aria-modal="true"]'), function (d) {
+      return !d.hidden && d.getClientRects().length > 0;
+    });
+  }
+
+  function openWorkRoom(p, opener) {
+    if (workRoom || !p || document.body.classList.contains("editing")) return;
+    var scene = featurePresentation(p).scene;
+    var ov = el("div", "work-room");
+    ov.id = "work-room";
+    ov.setAttribute("role", "dialog");
+    ov.setAttribute("aria-label", p.title + " - try it yourself");
+    var bar = el("div", "work-room-bar");
+    var back = el("button", "btn btn-small work-room-back", "← Back to Selected work");
+    back.type = "button";
+    back.addEventListener("click", function () { closeWorkRoom(); });
+    bar.appendChild(back);
+    bar.appendChild(el("span", "work-room-title", p.title));
+    ov.appendChild(bar);
+    var room = el("article", "ft-scene ft-scene--" + scene + " work-room-scene");
+    room.setAttribute("data-room-project", p.id);
+    var stage = el("div", "ft-stage ft-stage--" + scene);
+    var scenery = el("div", "ft-scenery");
+    scenery.setAttribute("aria-hidden", "true");
+    stage.appendChild(scenery);
+    var exhibit = el("div", "feature-exhibit");
+    stage.appendChild(exhibit);
+    room.appendChild(stage);
+    ov.appendChild(room);
+    document.body.appendChild(ov);
+    document.body.style.overflow = "hidden";
+    workRoom = { ov: ov, room: room, opener: opener || null, id: p.id };
+    swSchedule();
+    history.pushState({ workRoom: p.id }, "", "#try-" + p.id);
+    /* clientWidth is 0 in the tick an element is inserted and the machines
+       size themselves from their container, so mount after the first layout
+       tick, as the hall builds its room. */
+    setTimeout(function () {
+      if (!workRoom || workRoom.ov !== ov) return;
+      if (window.PORTFOLIO_LOAD_DEMOS) window.PORTFOLIO_LOAD_DEMOS();
+      window.PORTFOLIO_EXHIBITS.render(exhibit, p);
+      if (p.id === "do-pipeline") watchDoRenameLayout(room);
+      if (scene === "castle") {
+        /* Start the teaser once the opening painting has landed, as the old
+           on-page button did (a visitor pressed it after the intro had loaded):
+           a room whose image is still loading would otherwise stay blank. */
+        var tries = 0;
+        var begin = function () {
+          if (!workRoom || workRoom.ov !== ov) return;
+          var box = room.querySelector(".cx-host");
+          var view = room.querySelector(".cx-scene");
+          if ((!box || !box.castleExperience || (view && view.dataset.loading === "true")) && tries++ < 40) {
+            setTimeout(begin, 100);
+            return;
+          }
+          if (box && box.castleExperience) box.castleExperience.start();
+        };
+        if (window.DEMOS_READY) window.DEMOS_READY.then(begin);
+        else begin();
+      }
+    }, 0);
+    back.focus();
+  }
+
+  /* how: undefined = a visitor closed it (pop its history entry); "history" =
+     the address already moved (Back); "replace" = an editor scene switch,
+     which pushes its own entry next, so rewrite this one in place. */
+  function closeWorkRoom(how) {
+    if (!workRoom) return;
+    var r = workRoom;
+    workRoom = null;
+    [].forEach.call(r.ov.querySelectorAll(".cx-host"), function (box) {
+      if (box.castleExperience && box.castleExperience.destroy) box.castleExperience.destroy();
+    });
+    r.ov.remove();
+    document.body.style.overflow = "";
+    swSchedule();
+    // Leave the room's history entry the way it came in, so Back never re-enters it.
+    if (how !== "history") {
+      if (!how && history.state && history.state.workRoom === r.id) history.back();
+      else if (location.hash === "#try-" + r.id) history.replaceState(null, "", location.pathname + location.search);
+    }
+    if (r.opener && r.opener.isConnected) r.opener.focus();
+  }
+
+  window.addEventListener("popstate", function () {
+    if (workRoom && location.hash !== "#try-" + workRoom.id) closeWorkRoom("history");
+  });
+  // Snapshot before the machine's own handlers run: an Esc that closes a
+  // dialog inside the room must not also close the room.
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key === "Escape") workRoomInnerOpen = workRoomDialogOpen();
+  }, true);
+  document.addEventListener("keydown", function (ev) {
+    if (!workRoom || ev.key !== "Escape" || ev.defaultPrevented || workRoomInnerOpen) return;
+    ev.preventDefault();
+    closeWorkRoom();
+  });
+
   function closeHallRoom(keepHash) {
     if (!hallRoom) return;
     window.removeEventListener("resize", onHallResize);
@@ -2259,6 +2427,7 @@
     if (hallRoom.stage._closeCert) hallRoom.stage._closeCert();
     hallRoom.ov.remove();
     hallRoom = null;
+    swSchedule();
     hallOpen = false;                 // the facade goes back to waiting
     document.body.style.overflow = "";
     if (!keepHash && location.hash === "#hall") {
@@ -2450,7 +2619,8 @@
 
   /* The valley scene (worldmap.js) opens the projects shell on its map view;
      every other scene must close it, or the map overlay hides that scene. */
-  function leaveValleyScene() {
+  function leaveValleyScene(keepRoom) {
+    if (!workRoom || workRoom.id !== keepRoom) closeWorkRoom("replace");
     var P = window.PORTFOLIO_PROJECTS;
     if (P && P.state && P.state().open) P.close();
   }
@@ -2540,8 +2710,10 @@
     handles: doRenameHandleList,
     waitForReady: waitForDoRenameWorkbench,
     activate: function () {
-      leaveValleyScene();
+      leaveValleyScene("do-pipeline");
       closeHallRoom(true);
+      var doProject = App.content && App.content.projects.filter(function (p) { return p.id === "do-pipeline"; })[0];
+      if (doProject) openWorkRoom(doProject);
       var scene = doLayoutScene();
       if (scene) {
         /* The public page uses smooth scrolling. An editor scene switch must
@@ -2953,6 +3125,18 @@
     });
     // a cold load straight to #hall
     if (location.hash === "#hall" && roomAvailable()) openHallRoom(App.content);
+    // a cold load straight to #try-<id> (a shared or reloaded work-room link):
+    // rest the page on Selected work, then open the room above it where the
+    // machine runs, so closing or Back lands on #selected, never a dead #try-.
+    var tryLink = /^#try-(.+)$/.exec(location.hash);
+    if (tryLink) {
+      var tryProject = App.content.projects.filter(function (p) { return p.featured && p.id === tryLink[1]; })[0];
+      history.replaceState(null, "", location.pathname + location.search + "#selected");
+      if ($("#selected")) $("#selected").scrollIntoView();
+      if (tryProject && swDesk(tryProject.id) && !document.body.classList.contains("editing")) {
+        openWorkRoom(tryProject, $('#selected .sw-card[data-project="' + tryProject.id + '"] .sw-try'));
+      }
+    }
 
     /* the overlay's tools delegate to the desktop bar's own handlers */
     $("#ov-weather").addEventListener("click", function () { $("#btn-weather").click(); });

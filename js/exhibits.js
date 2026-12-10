@@ -47,7 +47,19 @@
     if (!doLifecycle || !project || (project.id !== "do-pipeline" && project.id !== "vr-escape-room") || doLifecycle.has(container)) return;
     var queries = [window.matchMedia("(max-width: 760px)"), window.matchMedia("(pointer: coarse)")];
     if (project.id === "do-pipeline") queries.push(window.matchMedia("(max-width: 1099px)"));
-    var onChange = function () { window.PORTFOLIO_EXHIBITS.render(container, project); };
+    var onChange = function () {
+      // A closed work room took its container with it: stop watching instead of
+      // rebuilding a machine nobody can see (CR052).
+      if (!container.isConnected) {
+        queries.forEach(function (q) {
+          if (q.removeEventListener) q.removeEventListener("change", onChange);
+          else if (q.removeListener) q.removeListener(onChange);
+        });
+        doLifecycle.delete(container);
+        return;
+      }
+      window.PORTFOLIO_EXHIBITS.render(container, project);
+    };
     queries.forEach(function (q) {
       if (q.addEventListener) q.addEventListener("change", onChange);
       else if (q.addListener) q.addListener(onChange);

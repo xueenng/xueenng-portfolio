@@ -88,7 +88,7 @@ window.PORTFOLIO_CONTENT = {
   "sections": {
     "selected": {
       "heading": "Selected work",
-      "sub": "These are not screenshots — run the adventures."
+      "sub": "Two projects, running for you."
     },
     "projects": {
       "heading": "All Projects",
@@ -167,6 +167,9 @@ window.PORTFOLIO_CONTENT = {
       },
       "title": "Echoes in Kellie's Castle",
       "subtitle": "A VR escape room inside a real Malaysian heritage site - my final year project, built solo from Blender vertices to Unity gameplay",
+      "featuredPresentation": {
+        "line": "A VR escape room inside a real Malaysian heritage site, built solo from Blender to Unity."
+      },
       "period": "Jun 2024 - Dec 2025 - final year project, UTAR",
       "year": "2025",
       "status": "DONE",
@@ -249,6 +252,9 @@ window.PORTFOLIO_CONTENT = {
       },
       "title": "Delivery Order Intelligence Pipeline",
       "subtitle": "From anonymous scans to verified, correctly filed delivery orders.",
+      "featuredPresentation": {
+        "line": "From anonymous scans to verified, correctly filed delivery orders."
+      },
       "period": "2026 - live in production",
       "year": "2026",
       "status": "LIVE",
